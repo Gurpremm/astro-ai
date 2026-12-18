@@ -1,0 +1,3 @@
+# Cloudflare Pages SPA Fallback
+# For split frontend hosting, proxy /api/* to your Render backend via a Cloudflare Pages Function/Worker.
+/*    /index.html   200

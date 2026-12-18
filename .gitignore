@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+
+# Node
+node_modules/
+frontend/dist/
+
+# Local data & secrets
+.env
+backend/data/app.db
+backend/data/app.db-shm
+backend/data/app.db-wal
+backend/data/places.db
+backend/data/places.db-shm
+backend/data/places.db-wal
+backend/data/*.bsp
+*.pdf
+media_output/
+.DS_Store

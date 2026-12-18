@@ -1,0 +1,435 @@
+import React, { useEffect, useState } from 'react';
+import { CheckCircle2, FileText, ShieldCheck, Users } from 'lucide-react';
+import { CheckoutModal } from '../components/CheckoutModal';
+import { PlaceAutocomplete } from '../components/PlaceAutocomplete';
+import { VedicChartSVG } from '../components/VedicChartSVG';
+import { useBrandConfig } from '../config/brand';
+import { trackEvent } from '../lib/analytics';
+import { ApiError, checkManglik, matchManglik } from '../lib/api';
+import type {
+  AuthUser,
+  ManglikCheckResponse,
+  ManglikMatchResponse,
+  ManglikPersonInput,
+} from '../types/astro';
+
+interface ManglikPageProps {
+  user: AuthUser | null;
+}
+
+const DEFAULT_PRIMARY: ManglikPersonInput = {
+  name: 'Jaswinder Kaur',
+  gender: 'Female',
+  birth_date: '1969-01-02',
+  birth_time: '19:30',
+  place_name: 'Jalandhar, Punjab, India',
+  lat: 31.32556,
+  lon: 75.57917,
+  timezone: 'Asia/Kolkata',
+};
+
+const DEFAULT_PARTNER: ManglikPersonInput = {
+  name: 'Partner',
+  gender: 'Male',
+  birth_date: '1994-01-08',
+  birth_time: '01:50',
+  place_name: 'Hoshiarpur, Punjab, India',
+  lat: 31.52026,
+  lon: 75.92624,
+  timezone: 'Asia/Kolkata',
+};
+
+export const ManglikPage: React.FC<ManglikPageProps> = ({ user }) => {
+  const cfg = useBrandConfig();
+  const [primary, setPrimary] = useState<ManglikPersonInput>({
+    ...DEFAULT_PRIMARY,
+    name: '',
+    birth_date: '1993-08-14',
+    birth_time: '10:30',
+  });
+  const [partnerEnabled, setPartnerEnabled] = useState(false);
+  const [partner, setPartner] = useState<ManglikPersonInput>(DEFAULT_PARTNER);
+  const [chartStyle, setChartStyle] = useState<'north' | 'south'>('north');
+
+  const [singleResult, setSingleResult] = useState<ManglikCheckResponse | null>(null);
+  const [matchResult, setMatchResult] = useState<ManglikMatchResponse | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
+
+  useEffect(() => {
+    trackEvent('page_view', '/manglik');
+  }, []);
+
+  const runCheck = async (p: ManglikPersonInput, withPartner: boolean, q: ManglikPersonInput) => {
+    setError('');
+    setLoading(true);
+    try {
+      const payloadPrimary = { ...p, name: p.name.trim() || 'Primary Chart' };
+      if (withPartner) {
+        trackEvent('manglik_match', '/manglik');
+        const res = await matchManglik({
+          primary: payloadPrimary,
+          partner: { ...q, name: q.name.trim() || 'Partner Chart' },
+        });
+        setMatchResult(res);
+        setSingleResult(null);
+      } else {
+        trackEvent('manglik_check', '/manglik');
+        const res = await checkManglik(payloadPrimary);
+        setSingleResult(res);
+        setMatchResult(null);
+      }
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Unable to evaluate birth chart right now.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    void runCheck(primary, partnerEnabled, partner);
+  };
+
+  const handleLoadSample = () => {
+    setPrimary(DEFAULT_PRIMARY);
+    setPartnerEnabled(false);
+    void runCheck(DEFAULT_PRIMARY, false, partner);
+  };
+
+  const activePrimary = matchResult?.primary || singleResult;
+  const activeManglik = activePrimary?.manglik;
+  const retroMap: Record<string, boolean> = {};
+  for (const g of activePrimary?.d1_tables?.grahas || []) {
+    if (g.retrograde) retroMap[g.graha] = true;
+  }
+
+  return (
+    <div className="page-container">
+      <div className="page-header">
+        <div className="eyebrow-row">
+          <span>Classical BPHS &amp; Phaladeepika Rules</span>
+          <span>·</span>
+          <span>Zero Remedies or Fear-Mongering</span>
+        </div>
+        <h1 className="hero-h1">Free Manglik Dosha &amp; Cancellation Second Opinion</h1>
+        <p className="hero-subtitle">
+          Many people told they are &ldquo;Manglik&rdquo; have classic cancellation rules active in their chart. Check Mars across Lagna, Moon, and Venus with exact scripture citations.
+        </p>
+      </div>
+
+      <section className="editorial-card" aria-label="Birth chart details">
+        <form onSubmit={handleSubmit}>
+          <div className="form-grid">
+            <div className="field-group">
+              <label className="field-label" htmlFor="input-manglik-name">
+                Name (optional)
+              </label>
+              <input
+                id="input-manglik-name"
+                type="text"
+                className="text-input"
+                placeholder="e.g., Ananya"
+                value={primary.name}
+                onChange={(e) => setPrimary({ ...primary, name: e.target.value })}
+              />
+            </div>
+
+            <div className="field-group">
+              <label className="field-label" htmlFor="input-manglik-dob">
+                Birth date
+              </label>
+              <input
+                id="input-manglik-dob"
+                type="date"
+                required
+                className="text-input"
+                value={primary.birth_date}
+                onChange={(e) => setPrimary({ ...primary, birth_date: e.target.value })}
+              />
+            </div>
+
+            <div className="field-group">
+              <label className="field-label" htmlFor="input-manglik-time">
+                Birth time (exact — use 12:00 only if unknown)
+              </label>
+              <input
+                id="input-manglik-time"
+                type="time"
+                required
+                className="text-input"
+                value={primary.birth_time}
+                onChange={(e) => setPrimary({ ...primary, birth_time: e.target.value })}
+              />
+            </div>
+
+            <PlaceAutocomplete
+              id="input-manglik-place"
+              label="Birth place"
+              value={primary.place_name}
+              onSelectPlace={(p) =>
+                setPrimary({
+                  ...primary,
+                  place_name: p.place_name,
+                  lat: p.lat,
+                  lon: p.lon,
+                  timezone: p.timezone,
+                })
+              }
+            />
+          </div>
+
+          {partnerEnabled && (
+            <div style={{ marginTop: 18, paddingTop: 16, borderTop: '1px solid var(--border-hairline)' }}>
+              <h2 className="section-title" style={{ fontSize: 19, marginBottom: 10 }}>
+                Partner Birth Details (Mutual Balance Check)
+              </h2>
+              <div className="form-grid">
+                <div className="field-group">
+                  <label className="field-label" htmlFor="input-partner-name">
+                    Partner name
+                  </label>
+                  <input
+                    id="input-partner-name"
+                    type="text"
+                    className="text-input"
+                    value={partner.name}
+                    onChange={(e) => setPartner({ ...partner, name: e.target.value })}
+                  />
+                </div>
+                <div className="field-group">
+                  <label className="field-label" htmlFor="input-partner-dob">
+                    Partner birth date
+                  </label>
+                  <input
+                    id="input-partner-dob"
+                    type="date"
+                    required
+                    className="text-input"
+                    value={partner.birth_date}
+                    onChange={(e) => setPartner({ ...partner, birth_date: e.target.value })}
+                  />
+                </div>
+                <div className="field-group">
+                  <label className="field-label" htmlFor="input-partner-time">
+                    Partner birth time
+                  </label>
+                  <input
+                    id="input-partner-time"
+                    type="time"
+                    required
+                    className="text-input"
+                    value={partner.birth_time}
+                    onChange={(e) => setPartner({ ...partner, birth_time: e.target.value })}
+                  />
+                </div>
+                <PlaceAutocomplete
+                  id="input-partner-place"
+                  label="Partner birth place"
+                  value={partner.place_name}
+                  onSelectPlace={(p) =>
+                    setPartner({
+                      ...partner,
+                      place_name: p.place_name,
+                      lat: p.lat,
+                      lon: p.lon,
+                      timezone: p.timezone,
+                    })
+                  }
+                />
+              </div>
+            </div>
+          )}
+
+          <div className="btn-row" style={{ marginTop: 16 }}>
+            <button id="btn-check-manglik" type="submit" className="btn-primary" disabled={loading}>
+              <ShieldCheck size={16} />
+              {loading ? 'Checking chart…' : partnerEnabled ? 'Check Pair Compatibility' : 'Check Manglik Status'}
+            </button>
+
+            <button
+              id="btn-toggle-partner"
+              type="button"
+              className="btn-secondary"
+              onClick={() => setPartnerEnabled((v) => !v)}
+            >
+              <Users size={16} />
+              {partnerEnabled ? 'Hide Partner Form' : 'Compare Partner Chart'}
+            </button>
+
+            <button
+              id="btn-manglik-sample"
+              type="button"
+              className="btn-ghost"
+              onClick={handleLoadSample}
+            >
+              Try Sample Cancelled Chart
+            </button>
+          </div>
+        </form>
+
+        {error && <div className="error-banner">{error}</div>}
+      </section>
+
+      {activePrimary && activeManglik && (
+        <>
+          <section className="manglik-grid" aria-label="Manglik verification verdict">
+            <div className="editorial-card">
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', marginBottom: 10 }}>
+                <span
+                  id="manglik-severity-badge"
+                  className={`traffic-badge ${
+                    activeManglik.severity === 'None' || activeManglik.severity === 'Cancelled / Mild'
+                      ? 'traffic-badge--green'
+                      : activeManglik.severity === 'Moderate'
+                        ? 'traffic-badge--amber'
+                        : 'traffic-badge--red'
+                  }`}
+                >
+                  {activeManglik.severity}
+                </span>
+                <span className="metric-sub">{activeManglik.placements.mars_sign}</span>
+              </div>
+
+              <h2 className="section-title" style={{ marginBottom: 6 }}>
+                {activeManglik.verdict_headline}
+              </h2>
+              <p style={{ marginTop: 0, color: 'var(--ink-secondary)' }}>{activeManglik.details}</p>
+
+              {activeManglik.regional_note && (
+                <div className="info-banner" style={{ marginBottom: 14 }}>
+                  {activeManglik.regional_note}
+                </div>
+              )}
+
+              {matchResult?.comparison && (
+                <div
+                  className={matchResult.comparison.balanced ? 'info-banner' : 'alert-banner'}
+                  style={{ marginBottom: 14 }}
+                >
+                  <div>
+                    <strong>Pair Verdict: {matchResult.comparison.status}</strong>
+                    <p style={{ margin: '4px 0 0', fontSize: 13.5 }}>{matchResult.comparison.summary}</p>
+                  </div>
+                </div>
+              )}
+
+              <h3 style={{ fontSize: 18, marginBottom: 8 }}>9 Classical Cancellation Rules Evaluated</h3>
+              <ul className="rule-list">
+                {activeManglik.cancellation_rules.map((r) => (
+                  <li
+                    key={r.rule_id}
+                    className={`rule-item ${r.triggered ? 'rule-item--triggered' : ''}`}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                      <strong style={{ fontSize: 14 }}>
+                        {r.triggered && <CheckCircle2 size={14} style={{ display: 'inline', marginRight: 5 }} />}
+                        {r.title}
+                      </strong>
+                      <span className="metric-label">
+                        {r.triggered ? 'ACTIVE EXEMPTION' : 'Not triggered'}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: 12.5, color: 'var(--ink-muted)', marginTop: 2 }}>{r.citation}</div>
+                    {r.triggered && (
+                      <div style={{ fontSize: 13.5, color: 'var(--ink-primary)', marginTop: 4 }}>
+                        {r.explanation}
+                      </div>
+                    )}
+                  </li>
+                ))}
+              </ul>
+
+              <p style={{ fontSize: 12.5, color: 'var(--ink-muted)', marginTop: 14, marginBottom: 0 }}>
+                {activeManglik.ethics_note}
+              </p>
+            </div>
+
+            <div className="editorial-card">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+                <h2 className="section-title" style={{ margin: 0 }}>
+                  D1 Rashi Chart
+                </h2>
+                <div className="btn-row" style={{ gap: 6 }}>
+                  <button
+                    type="button"
+                    className={`city-chip ${chartStyle === 'north' ? 'city-chip--active' : ''}`}
+                    style={{ minHeight: 34, padding: '4px 10px' }}
+                    onClick={() => setChartStyle('north')}
+                  >
+                    North
+                  </button>
+                  <button
+                    type="button"
+                    className={`city-chip ${chartStyle === 'south' ? 'city-chip--active' : ''}`}
+                    style={{ minHeight: 34, padding: '4px 10px' }}
+                    onClick={() => setChartStyle('south')}
+                  >
+                    South
+                  </button>
+                </div>
+              </div>
+
+              <VedicChartSVG
+                chart={activePrimary.vargas.D1}
+                style={chartStyle}
+                labelMode="vedic"
+                retrogradeMap={retroMap}
+              />
+
+              <div style={{ marginTop: 16, paddingTop: 14, borderTop: '1px solid var(--border-hairline)', fontSize: 13.5 }}>
+                <div>
+                  <strong>D9 Navamsha Mars:</strong> {activeManglik.d9_context.mars_sign}
+                  {activeManglik.d9_context.mars_dignity && activeManglik.d9_context.mars_dignity !== '-'
+                    ? ` (${activeManglik.d9_context.mars_dignity}${activeManglik.d9_context.mars_vargottama ? ', Vargottama' : ''})`
+                    : activeManglik.d9_context.mars_vargottama
+                      ? ' (Vargottama)'
+                      : ''}
+                </div>
+                <div>
+                  <strong>Active Dasha:</strong> {activeManglik.dasha_context.summary}
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section className="editorial-card editorial-card--subtle" aria-label="Download Second Opinion PDF">
+            <div className="controls-bar" style={{ marginBottom: 0 }}>
+              <div style={{ maxWidth: 640 }}>
+                <div className="eyebrow-row">Shareable Family Report · ${cfg.manglikPriceUsd} One-Time</div>
+                <h2 className="section-title">Download the ~6-Page Manglik Second Opinion PDF</h2>
+                <p style={{ margin: 0, color: 'var(--ink-secondary)', fontSize: 14.5 }}>
+                  Includes Lagna/Moon/Venus chart diagrams, all 9 Sanskrit rule citations, Navamsha D9 Mars/Venus dignity, active Dasha context, and calm family talking points — backed by our 30-day full refund guarantee.
+                </p>
+              </div>
+
+              <button
+                id="btn-buy-manglik-pdf"
+                type="button"
+                className="btn-primary"
+                onClick={() => setCheckoutOpen(true)}
+              >
+                <FileText size={16} />
+                Get Second Opinion PDF — ${cfg.manglikPriceUsd}
+              </button>
+            </div>
+          </section>
+
+          <CheckoutModal
+            open={checkoutOpen}
+            productCode="manglik_pdf"
+            defaultEmail={user?.email || ''}
+            manglikPayload={{
+              primary: { ...primary, name: primary.name.trim() || 'Primary Chart' },
+              partner: partnerEnabled ? { ...partner, name: partner.name.trim() || 'Partner Chart' } : null,
+              chart_style: chartStyle,
+              language: 'english',
+            }}
+            onClose={() => setCheckoutOpen(false)}
+          />
+        </>
+      )}
+    </div>
+  );
+};

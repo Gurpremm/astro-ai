@@ -1,0 +1,580 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TithiTime UI/UX Interactive Prototype</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-0">
+  <!-- Prototype Control Toolbar -->
+  <div class="sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--card)] px-4 py-3">
+    <div class="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-3">
+      <div class="flex flex-wrap items-center gap-2">
+        <span class="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)] mr-1">Screen:</span>
+        <button id="tab-panchang" onclick="setScreen('panchang')" class="px-3 py-1.5 rounded-md text-xs font-medium border border-[var(--border)]">1. City Panchang</button>
+        <button id="tab-daily" onclick="setScreen('daily')" class="px-3 py-1.5 rounded-md text-xs font-medium border border-[var(--border)]">2. /daily Family</button>
+        <button id="tab-manglik" onclick="setScreen('manglik')" class="px-3 py-1.5 rounded-md text-xs font-medium border border-[var(--border)]">3. /manglik Check</button>
+        <button id="tab-card" onclick="setScreen('card')" class="px-3 py-1.5 rounded-md text-xs font-medium border border-[var(--border)]">4. WhatsApp Card</button>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <label class="text-xs text-[var(--muted-foreground)] flex items-center gap-1.5">
+          City
+          <select id="city-select" onchange="setCity(this.value)" class="rounded-md border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] px-2 py-1 text-xs">
+            <option value="bay-area">Bay Area, CA</option>
+            <option value="los-angeles">Los Angeles, CA</option>
+            <option value="new-york">New York, NY</option>
+          </select>
+        </label>
+        <div class="flex items-center rounded-md border border-[var(--border)] overflow-hidden">
+          <button id="vp-mobile" onclick="setViewport('mobile')" class="px-2.5 py-1 text-xs font-medium">390px</button>
+          <button id="vp-desktop" onclick="setViewport('desktop')" class="px-2.5 py-1 text-xs font-medium border-l border-[var(--border)]">Desktop</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Simulated Device Frame -->
+  <div class="py-6 px-3 sm:px-6">
+    <div id="device-shell" class="mx-auto border border-[var(--border)] rounded-xl bg-[var(--background)] overflow-hidden transition-all duration-200 max-w-4xl">
+      <!-- App Header (Zero Sidebar, 3 Clean Links) -->
+      <header class="border-b border-[var(--border)] bg-[var(--card)] px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] flex items-center justify-center font-serif font-bold text-base">ति</div>
+          <div>
+            <div class="font-semibold text-base leading-tight tracking-tight">TithiTime</div>
+            <div class="text-xs text-[var(--muted-foreground)]">Local sunrise almanac · Ad-free</div>
+          </div>
+        </div>
+        <nav class="flex items-center gap-2 sm:gap-4 text-xs font-medium">
+          <button onclick="setScreen('panchang')" id="nav-panchang" class="px-2.5 py-1.5 rounded-md">Panchang</button>
+          <button onclick="setScreen('daily')" id="nav-daily" class="px-2.5 py-1.5 rounded-md">Family Timing</button>
+          <button onclick="setScreen('manglik')" id="nav-manglik" class="px-2.5 py-1.5 rounded-md">Manglik Check</button>
+        </nav>
+      </header>
+
+      <!-- Main Screen Mount -->
+      <main id="app-content" class="p-4 sm:p-6 space-y-5"></main>
+
+      <!-- Compliance & Credibility Footer -->
+      <footer class="border-t border-[var(--border)] bg-[var(--card)] px-4 sm:px-6 py-4 text-xs text-[var(--muted-foreground)] space-y-1.5">
+        <p>Astronomical positions computed locally from public-domain JPL DE440s ephemeris data (not affiliated with NASA). Cultural & informational guidance only — not medical, legal, financial, or relationship advice.</p>
+        <p class="flex flex-wrap gap-3">
+          <span>30-Day Refund Guarantee</span>
+          <span>·</span>
+          <span>US, Canada & Australia only during beta (UK/EU checkout disabled)</span>
+          <span>·</span>
+          <span>Zero ads · Zero remedies sold</span>
+        </p>
+      </footer>
+    </div>
+  </div>
+
+  <script>
+    const CITY_DATA = {
+      "bay-area": {
+        label: "Bay Area, CA",
+        tz: "PST",
+        sunrise: "7:16 AM",
+        sunset: "4:51 PM",
+        tithi: "Shukla Saptami until 9:15 AM → Ashtami",
+        nakshatra: "Purva Bhadrapada until 2:00 AM",
+        yoga: "Siddhi · Vanija Karana",
+        abhijit: "11:42 AM – 12:25 PM",
+        brahma: "5:40 AM – 6:28 AM",
+        rahu: "12:04 PM – 1:16 PM",
+        yamaganda: "8:28 AM – 9:40 AM",
+        splitBanner: "Vaikuntha Ekadashi in Bay Area is Sat, Dec 19 (Smartha) / Sun, Dec 20 (Vaishnava) — India observes Sun, Dec 20."
+      },
+      "los-angeles": {
+        label: "Los Angeles, CA",
+        tz: "PST",
+        sunrise: "6:52 AM",
+        sunset: "4:45 PM",
+        tithi: "Shukla Saptami until 9:15 AM → Ashtami",
+        nakshatra: "Purva Bhadrapada until 2:00 AM",
+        yoga: "Siddhi · Vanija Karana",
+        abhijit: "11:27 AM – 12:10 PM",
+        brahma: "5:16 AM – 6:04 AM",
+        rahu: "11:49 AM – 1:03 PM",
+        yamaganda: "8:06 AM – 9:20 AM",
+        splitBanner: "Vaikuntha Ekadashi in Los Angeles is Sat, Dec 19 (Smartha) / Sun, Dec 20 (Vaishnava) — India observes Sun, Dec 20."
+      },
+      "new-york": {
+        label: "New York, NY",
+        tz: "EST",
+        sunrise: "7:14 AM",
+        sunset: "4:30 PM",
+        tithi: "Shukla Saptami until 12:15 PM → Ashtami",
+        nakshatra: "Purva Bhadrapada until 5:00 AM",
+        yoga: "Siddhi · Vanija Karana",
+        abhijit: "11:32 AM – 12:12 PM",
+        brahma: "5:38 AM – 6:26 AM",
+        rahu: "11:52 AM – 1:01 PM",
+        yamaganda: "8:24 AM – 9:33 AM",
+        splitBanner: "Vaikuntha Ekadashi in New York is Sat, Dec 19 (Smartha) / Sun, Dec 20 (Vaishnava) — Parana Mon Dec 21 after 7:17 AM."
+      }
+    };
+
+    const FAMILY = [
+      {
+        id: "you",
+        name: "Rohan (You)",
+        meta: "Makar Moon · Shravana · Saturn–Mercury Dasha",
+        status: "GREEN",
+        headline: "Supportive Moon & Sampat Tara — clear day for major starts",
+        golden: "9:45 AM – 12:20 PM",
+        avoid: "12:04 PM – 1:16 PM (Rahu Kaal)",
+        explain: "Moon in Aquarius (2nd from natal Makar Moon) gives steady Chandrabala, and Purva Bhadrapada is Sampat Tara (2nd star), favoring decisions and commitments."
+      },
+      {
+        id: "spouse",
+        name: "Ananya (Spouse)",
+        meta: "Kanya Moon · Hasta · Venus–Moon Dasha",
+        status: "AMBER",
+        headline: "Mixed transit (6th from Moon) — routine work beats big launches",
+        golden: "4:00 PM – 5:30 PM",
+        avoid: "8:28 AM – 1:16 PM",
+        explain: "Moon transits your 6th sign (Aquarius) alongside Vipat Tara early afternoon. Handle existing tasks calmly and wait until Venus Hora after 4 PM for big asks."
+      },
+      {
+        id: "mom",
+        name: "Mom",
+        meta: "Karkataka Moon · Pushya · Chandrashtama Warning",
+        status: "RED",
+        headline: "Chandrashtama (8th house Moon) — stick to routine, skip big purchases",
+        golden: "Calm rest · Routine duties only",
+        avoid: "All day until 9:13 AM tomorrow",
+        explain: "Transiting Moon in Aquarius sits 8th from natal Karkataka Moon (2.5-day Chandrashtama cycle), traditionally flagged for mental fatigue and reactive arguments."
+      },
+      {
+        id: "dad",
+        name: "Dad",
+        meta: "Vrishabha Moon · Rohini",
+        status: "GREEN",
+        headline: "10th-house Moon focus — constructive for work & family calls",
+        golden: "10:15 AM – 11:55 AM",
+        avoid: "12:04 PM – 1:16 PM",
+        explain: "Moon transits the 10th from natal Vrishabha Moon under Mitra Tara, supporting practical planning outside Rahu Kaal."
+      }
+    ];
+
+    const state = {
+      screen: "panchang",
+      city: "bay-area",
+      viewport: "desktop",
+      explainOpen: {},
+      explainClicks: 0,
+      dailyConsent: false,
+      dailyPurchased: false,
+      manglikSample: "cancelled",
+      manglikConsent: false,
+      manglikPurchased: false,
+      copiedToast: false
+    };
+
+    function statusClasses(status) {
+      if (status === "GREEN") return "border-[var(--success)] text-[var(--success)] bg-[var(--content)]";
+      if (status === "AMBER") return "border-[var(--warning)] text-[var(--warning)] bg-[var(--content)]";
+      return "border-[var(--error)] text-[var(--error)] bg-[var(--content)]";
+    }
+
+    function statusSymbol(status) {
+      if (status === "GREEN") return "● GREEN";
+      if (status === "AMBER") return "▲ AMBER";
+      return "■ RED";
+    }
+
+    function setScreen(scr) {
+      state.screen = scr;
+      render();
+    }
+
+    function setCity(c) {
+      state.city = c;
+      render();
+    }
+
+    function setViewport(vp) {
+      state.viewport = vp;
+      const shell = document.getElementById("device-shell");
+      if (vp === "mobile") {
+        shell.classList.remove("max-w-4xl");
+        shell.classList.add("max-w-[390px]");
+      } else {
+        shell.classList.remove("max-w-[390px]");
+        shell.classList.add("max-w-4xl");
+      }
+      render();
+    }
+
+    function toggleExplain(id) {
+      if (!state.explainOpen[id]) {
+        state.explainClicks += 1;
+      }
+      state.explainOpen[id] = !state.explainOpen[id];
+      render();
+    }
+
+    function triggerCheckout(kind) {
+      if (kind === "daily" && state.dailyConsent) {
+        state.dailyPurchased = true;
+      }
+      if (kind === "manglik" && state.manglikConsent) {
+        state.manglikPurchased = true;
+      }
+      render();
+    }
+
+    function copyShare() {
+      state.copiedToast = true;
+      render();
+      setTimeout(() => {
+        state.copiedToast = false;
+        render();
+      }, 2000);
+    }
+
+    function renderPanchang(d) {
+      const gridCols = state.viewport === "mobile" ? "grid-cols-1" : "grid-cols-2";
+      return `
+        <div class="space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h1 class="text-2xl font-bold tracking-tight">${d.label} Panchang</h1>
+              <p class="text-xs text-[var(--muted-foreground)]">Wednesday, Dec 16, 2026 · ${d.tz} · No account needed</p>
+            </div>
+            <div class="flex items-center gap-1.5 text-xs">
+              <button class="px-2.5 py-1 rounded border border-[var(--border)] bg-[var(--card)]">← Tue</button>
+              <button class="px-2.5 py-1 rounded bg-[var(--primary)] text-[var(--primary-foreground)] font-medium">Today</button>
+              <button class="px-2.5 py-1 rounded border border-[var(--border)] bg-[var(--card)]">Thu →</button>
+            </div>
+          </div>
+
+          <!-- US vs India Festival Split Alert -->
+          <div class="rounded-lg border border-[var(--warning)] bg-[var(--card)] px-4 py-3 text-xs flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <span class="font-semibold text-[var(--warning)]">US vs India Date Split Notice:</span>
+              <span class="ml-1">${d.splitBanner}</span>
+            </div>
+            <button onclick="setScreen('card')" class="underline font-medium text-[var(--link)]">Get WhatsApp Card →</button>
+          </div>
+
+          <!-- Core 5 Limbs Card -->
+          <section class="rounded-xl border border-[var(--border)] bg-[var(--card)] p-4 sm:p-5 space-y-4">
+            <div class="grid ${gridCols} gap-4">
+              <div>
+                <div class="text-xs uppercase tracking-wider text-[var(--muted-foreground)]">Tithi (Lunar Day)</div>
+                <div class="text-base font-semibold mt-0.5">${d.tithi}</div>
+                <div class="text-xs text-[var(--muted-foreground)]">Waxing phase (Shukla Paksha) · Margashirsha</div>
+              </div>
+              <div>
+                <div class="text-xs uppercase tracking-wider text-[var(--muted-foreground)]">Nakshatra (Lunar Star)</div>
+                <div class="text-base font-semibold mt-0.5">${d.nakshatra}</div>
+                <div class="text-xs text-[var(--muted-foreground)]">Yoga & Karana: ${d.yoga}</div>
+              </div>
+            </div>
+
+            <div class="border-t border-[var(--border)] pt-3 grid ${gridCols} gap-3 text-xs">
+              <div class="flex items-center justify-between p-2.5 rounded-lg bg-[var(--content)] border border-[var(--border)]">
+                <span class="text-[var(--muted-foreground)]">Sunrise / Sunset</span>
+                <span class="font-mono font-semibold">${d.sunrise} / ${d.sunset} ${d.tz}</span>
+              </div>
+              <div class="flex items-center justify-between p-2.5 rounded-lg bg-[var(--content)] border border-[var(--border)]">
+                <span class="text-[var(--muted-foreground)]">Brahma Muhurta</span>
+                <span class="font-mono font-semibold">${d.brahma} ${d.tz}</span>
+              </div>
+            </div>
+          </section>
+
+          <!-- Good vs Avoid Windows -->
+          <section class="grid ${gridCols} gap-4">
+            <div class="rounded-xl border border-[var(--border)] bg-[var(--card)] p-4 space-y-2">
+              <div class="text-xs font-semibold uppercase tracking-wider text-[var(--success)]">● Best Windows Today</div>
+              <div class="flex justify-between text-xs py-1.5 border-b border-[var(--border)]">
+                <span>Abhijit Muhurta (Midday)</span>
+                <span class="font-mono font-semibold">${d.abhijit}</span>
+              </div>
+              <div class="flex justify-between text-xs py-1.5">
+                <span>Shubh Hora (Jupiter)</span>
+                <span class="font-mono font-semibold">3:15 PM – 4:03 PM</span>
+              </div>
+            </div>
+            <div class="rounded-xl border border-[var(--border)] bg-[var(--card)] p-4 space-y-2">
+              <div class="text-xs font-semibold uppercase tracking-wider text-[var(--error)]">■ Windows to Avoid</div>
+              <div class="flex justify-between text-xs py-1.5 border-b border-[var(--border)]">
+                <span>Rahu Kaal / Rahu Kalam</span>
+                <span class="font-mono font-semibold">${d.rahu}</span>
+              </div>
+              <div class="flex justify-between text-xs py-1.5">
+                <span>Yamaganda</span>
+                <span class="font-mono font-semibold">${d.yamaganda}</span>
+              </div>
+            </div>
+          </section>
+
+          <!-- Dual Action Strip -->
+          <section class="rounded-xl border border-[var(--border)] bg-[var(--card)] p-4 flex flex-wrap items-center justify-between gap-3">
+            <div class="space-y-0.5">
+              <div class="text-sm font-semibold">Want Green/Amber/Red timing for your family?</div>
+              <div class="text-xs text-[var(--muted-foreground)]">Drik shows raw city tables. See today rated for up to 5 family birth charts side by side.</div>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button onclick="setScreen('card')" class="px-3.5 py-2 rounded-lg border border-[var(--border)] text-xs font-medium">Share WhatsApp Card</button>
+              <button onclick="setScreen('daily')" class="px-3.5 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-semibold">Open Family Timing →</button>
+            </div>
+          </section>
+        </div>
+      `;
+    }
+
+    function renderDaily(d) {
+      const cardGrid = state.viewport === "mobile" ? "grid-cols-1" : "grid-cols-2";
+      const familyHtml = FAMILY.map(m => {
+        const isOpen = !!state.explainOpen[m.id];
+        return `
+          <div class="rounded-xl border border-[var(--border)] bg-[var(--card)] p-4 space-y-3">
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <div class="font-semibold text-sm">${m.name}</div>
+                <div class="text-xs text-[var(--muted-foreground)]">${m.meta}</div>
+              </div>
+              <span class="px-2.5 py-1 rounded-full border text-xs font-semibold shrink-0 ${statusClasses(m.status)}">${statusSymbol(m.status)}</span>
+            </div>
+            <p class="text-xs leading-relaxed">${m.headline}</p>
+            <div class="grid grid-cols-2 gap-2 text-xs pt-1 border-t border-[var(--border)]">
+              <div>
+                <span class="text-[var(--muted-foreground)] block">Golden Window</span>
+                <span class="font-mono font-medium">${m.golden}</span>
+              </div>
+              <div>
+                <span class="text-[var(--muted-foreground)] block">Avoid Window</span>
+                <span class="font-mono font-medium">${m.avoid}</span>
+              </div>
+            </div>
+            <div class="pt-1">
+              <button onclick="toggleExplain('${m.id}')" class="text-xs font-medium text-[var(--link)] underline">
+                ${isOpen ? "Hide chart reasoning ▲" : `Why is today ${m.status.toLowerCase()}? (AI explainer) ▼`}
+              </button>
+              ${isOpen ? `
+                <div class="mt-2 p-2.5 rounded-lg bg-[var(--content)] border border-[var(--border)] text-xs space-y-1">
+                  <div class="text-[var(--muted-foreground)] font-medium">Grounded chart note (labelled AI · cached):</div>
+                  <p>${m.explain}</p>
+                </div>
+              ` : ""}
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      return `
+        <div class="space-y-5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h1 class="text-2xl font-bold tracking-tight">Family Daily Timing</h1>
+              <p class="text-xs text-[var(--muted-foreground)]">For ${d.label} (${d.tz}) · Wed, Dec 16, 2026 · Showing 4 of 5 family slots</p>
+            </div>
+            <div class="text-xs px-2.5 py-1 rounded border border-[var(--border)] bg-[var(--card)]">
+              Tracked telemetry: <span class="font-mono font-semibold">${state.explainClicks}</span> explain clicks
+            </div>
+          </div>
+
+          <div class="grid ${cardGrid} gap-4">
+            ${familyHtml}
+          </div>
+
+          <!-- Founding Member Subscription Card -->
+          <section class="rounded-xl border border-[var(--border)] bg-[var(--card)] p-5 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 class="text-lg font-bold">Founding Member Pass — $19 First Year</h2>
+                <p class="text-xs text-[var(--muted-foreground)]">Renews at $29/yr · Save up to 5 family profiles · Morning brief email · Lunar birthday tithi list · 30-day full refund guarantee</p>
+              </div>
+              <span class="px-2.5 py-1 rounded-md border border-[var(--border)] text-xs font-mono font-semibold">Upfront · Cancel anytime</span>
+            </div>
+
+            ${state.dailyPurchased ? `
+              <div class="p-3 rounded-lg border border-[var(--success)] bg-[var(--content)] text-xs font-medium text-[var(--success)]">
+                ✓ Mock Stripe Checkout launched ($19 Founding Member pass — 30-day refund protected, non-UK/EU confirmed).
+              </div>
+            ` : `
+              <label class="flex items-start gap-2 text-xs text-[var(--muted-foreground)] cursor-pointer pt-1">
+                <input type="checkbox" ${state.dailyConsent ? "checked" : ""} onchange="state.dailyConsent=this.checked; render()" class="mt-0.5 accent-[var(--primary)]" />
+                <span>I agree to the Terms & 30-Day Refund Policy, understand this is cultural/informational guidance (not medical, financial, legal, or relationship advice), and confirm I am not in the UK or EU.</span>
+              </label>
+              <div class="flex flex-wrap items-center gap-3 pt-1">
+                <button onclick="triggerCheckout('daily')" ${!state.dailyConsent ? "disabled" : ""} class="px-4 py-2 rounded-lg text-xs font-semibold ${state.dailyConsent ? "bg-[var(--primary)] text-[var(--primary-foreground)]" : "bg-[var(--content)] text-[var(--muted-foreground)] border border-[var(--border)] cursor-not-allowed"}">
+                  Start Founding Membership ($19 / year)
+                </button>
+                <span class="text-xs text-[var(--muted-foreground)]">Charged today · Full refund within 30 days by email</span>
+              </div>
+            `}
+          </section>
+        </div>
+      `;
+    }
+
+    function renderManglik() {
+      const isCancelled = state.manglikSample === "cancelled";
+      const badgeClass = isCancelled
+        ? "border-[var(--warning)] text-[var(--warning)]"
+        : "border-[var(--error)] text-[var(--error)]";
+      const badgeText = isCancelled ? "Cancelled / Mild Manglik" : "Active Moderate Manglik";
+      const details = isCancelled
+        ? "Mars in House 8 from Lagna, placed in Sagittarius (Dhanu — Jupiter's sign), conjunct Jupiter."
+        : "Mars in House 7 from Lagna (Libra), clear from Moon (House 3).";
+      const rules = isCancelled
+        ? [
+            "Rule 1: Mars occupies Sagittarius (Jupiter's own sign) — classical BPHS/traditional exemption.",
+            "Rule 2: Conjoined/aspected by natural benefic Jupiter, dampening harshness."
+          ]
+        : [
+            "No automatic sign-based exemption triggered from Lagna 7th house.",
+            "Recommended next step: compare partner's chart for mutual balance & check D9 Navamsha Mars dignity."
+          ];
+
+      return `
+        <div class="space-y-5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h1 class="text-2xl font-bold tracking-tight">Manglik & Match Second Opinion</h1>
+              <p class="text-xs text-[var(--muted-foreground)]">Deterministic classical rules — honest verdict, zero fear-mongering, zero remedies sold</p>
+            </div>
+            <div class="flex items-center gap-1.5 text-xs">
+              <button onclick="state.manglikSample='cancelled'; render()" class="px-2.5 py-1 rounded border ${isCancelled ? "bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]" : "border-[var(--border)] bg-[var(--card)]"}">Sample: Cancelled</button>
+              <button onclick="state.manglikSample='active'; render()" class="px-2.5 py-1 rounded border ${!isCancelled ? "bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]" : "border-[var(--border)] bg-[var(--card)]"}">Sample: Active</button>
+            </div>
+          </div>
+
+          <section class="rounded-xl border border-[var(--border)] bg-[var(--card)] p-5 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="text-sm font-semibold">Free Instant Verdict</div>
+              <span class="px-3 py-1 rounded-full border text-xs font-semibold ${badgeClass}">${badgeText}</span>
+            </div>
+            <p class="text-xs font-mono text-[var(--muted-foreground)]">${details}</p>
+            <ul class="space-y-1.5 text-xs list-disc pl-5">
+              ${rules.map(r => `<li>${r}</li>`).join("")}
+            </ul>
+          </section>
+
+          <section class="rounded-xl border border-[var(--border)] bg-[var(--card)] p-5 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 class="text-lg font-bold">Second Opinion PDF Report — $19 One-Time</h2>
+                <p class="text-xs text-[var(--muted-foreground)]">~6-page PDF with Lagna/Moon/Venus verification, every cancellation rule cited, D9 Navamsha dignity, active Dasha context, and a calm family brief.</p>
+              </div>
+            </div>
+
+            ${state.manglikPurchased ? `
+              <div class="p-3 rounded-lg border border-[var(--success)] bg-[var(--content)] text-xs font-medium text-[var(--success)]">
+                ✓ Mock PDF Purchase Complete — Ready to download 6-page cited Second Opinion PDF.
+              </div>
+            ` : `
+              <label class="flex items-start gap-2 text-xs text-[var(--muted-foreground)] cursor-pointer">
+                <input type="checkbox" ${state.manglikConsent ? "checked" : ""} onchange="state.manglikConsent=this.checked; render()" class="mt-0.5 accent-[var(--primary)]" />
+                <span>I understand results cannot be edited to hide placements, accept the Terms & 30-day refund policy, and confirm this is cultural/informational guidance only (non-UK/EU checkout).</span>
+              </label>
+              <button onclick="triggerCheckout('manglik')" ${!state.manglikConsent ? "disabled" : ""} class="px-4 py-2 rounded-lg text-xs font-semibold ${state.manglikConsent ? "bg-[var(--primary)] text-[var(--primary-foreground)]" : "bg-[var(--content)] text-[var(--muted-foreground)] border border-[var(--border)] cursor-not-allowed"}">
+                Get 6-Page Cited PDF ($19 one-time)
+              </button>
+            `}
+          </section>
+        </div>
+      `;
+    }
+
+    function renderCard(d) {
+      return `
+        <div class="space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h1 class="text-2xl font-bold tracking-tight">WhatsApp Share Card Preview (4:5 PNG)</h1>
+              <p class="text-xs text-[var(--muted-foreground)]">Auto-generated server-side for ${d.label} · Designed for clean family forwarding</p>
+            </div>
+            <button onclick="copyShare()" class="px-3.5 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-semibold">
+              ${state.copiedToast ? "✓ Copied Caption & URL" : "Copy WhatsApp Share Text"}
+            </button>
+          </div>
+
+          <div class="max-w-sm mx-auto rounded-2xl border-2 border-[var(--border)] bg-[var(--card)] p-6 space-y-4">
+            <div class="flex items-center justify-between border-b border-[var(--border)] pb-3">
+              <div>
+                <div class="text-xs uppercase tracking-widest text-[var(--muted-foreground)]">${d.label} · ${d.tz}</div>
+                <div class="text-lg font-bold">Wed, Dec 16, 2026</div>
+              </div>
+              <div class="w-8 h-8 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] flex items-center justify-center font-bold text-sm">ति</div>
+            </div>
+
+            <div class="space-y-2 text-xs">
+              <div class="flex justify-between py-1 border-b border-[var(--border)]">
+                <span class="text-[var(--muted-foreground)]">Tithi</span>
+                <span class="font-semibold text-right">${d.tithi}</span>
+              </div>
+              <div class="flex justify-between py-1 border-b border-[var(--border)]">
+                <span class="text-[var(--muted-foreground)]">Nakshatra</span>
+                <span class="font-semibold text-right">${d.nakshatra}</span>
+              </div>
+              <div class="flex justify-between py-1 border-b border-[var(--border)]">
+                <span class="text-[var(--muted-foreground)]">Sunrise / Sunset</span>
+                <span class="font-mono font-semibold">${d.sunrise} / ${d.sunset}</span>
+              </div>
+              <div class="flex justify-between py-1 border-b border-[var(--border)]">
+                <span class="text-[var(--success)] font-semibold">Abhijit (Good)</span>
+                <span class="font-mono font-semibold">${d.abhijit}</span>
+              </div>
+              <div class="flex justify-between py-1">
+                <span class="text-[var(--error)] font-semibold">Rahu Kaal (Avoid)</span>
+                <span class="font-mono font-semibold">${d.rahu}</span>
+              </div>
+            </div>
+
+            <div class="p-3 rounded-lg border border-[var(--warning)] bg-[var(--content)] text-xs">
+              <span class="font-semibold text-[var(--warning)]">Festival Alert:</span> ${d.splitBanner}
+            </div>
+
+            <div class="border-t border-[var(--border)] pt-2.5 flex items-center justify-between text-xs text-[var(--muted-foreground)]">
+              <span>Clean · Ad-free · Local Sunrise</span>
+              <span class="font-mono font-semibold text-[var(--foreground)]">tithitime.com/panchang/${state.city}</span>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function render() {
+      const d = CITY_DATA[state.city];
+      const mount = document.getElementById("app-content");
+      if (state.screen === "panchang") mount.innerHTML = renderPanchang(d);
+      else if (state.screen === "daily") mount.innerHTML = renderDaily(d);
+      else if (state.screen === "manglik") mount.innerHTML = renderManglik();
+      else mount.innerHTML = renderCard(d);
+
+      ["panchang", "daily", "manglik", "card"].forEach(s => {
+        const tb = document.getElementById(`tab-${s}`);
+        if (s === state.screen) {
+          tb.className = "px-3 py-1.5 rounded-md text-xs font-semibold bg-[var(--primary)] text-[var(--primary-foreground)]";
+        } else {
+          tb.className = "px-3 py-1.5 rounded-md text-xs font-medium border border-[var(--border)] bg-[var(--background)]";
+        }
+        const nv = document.getElementById(`nav-${s}`);
+        if (nv) {
+          nv.className = s === state.screen
+            ? "px-2.5 py-1.5 rounded-md bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold"
+            : "px-2.5 py-1.5 rounded-md text-[var(--muted-foreground)] hover:text-[var(--foreground)]";
+        }
+      });
+
+      const vpm = document.getElementById("vp-mobile");
+      const vpd = document.getElementById("vp-desktop");
+      vpm.className = state.viewport === "mobile"
+        ? "px-2.5 py-1 text-xs font-semibold bg-[var(--primary)] text-[var(--primary-foreground)]"
+        : "px-2.5 py-1 text-xs font-medium";
+      vpd.className = state.viewport === "desktop"
+        ? "px-2.5 py-1 text-xs font-semibold bg-[var(--primary)] text-[var(--primary-foreground)] border-l border-[var(--border)]"
+        : "px-2.5 py-1 text-xs font-medium border-l border-[var(--border)]";
+    }
+
+    render();
+  </script>
+</body>
+</html>

@@ -1,0 +1,103 @@
+databases:
+  - name: vedic-timing-db
+    databaseName: vedictiming
+    user: vedictiming
+    plan: basic-256mb
+    region: oregon
+
+services:
+  - type: web
+    name: vedic-timing-api
+    runtime: python
+    region: oregon
+    plan: starter
+    healthCheckPath: /api/health
+    buildCommand: |
+      pip install --upgrade pip
+      pip install -r backend/requirements.txt
+      mkdir -p backend/data
+      if [ ! -f backend/data/de440s.bsp ]; then
+        curl -fsSL https://naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/de440s.bsp -o backend/data/de440s.bsp
+      fi
+      cd frontend && npm ci && npm run build && cd ..
+      alembic -c backend/alembic.ini upgrade head
+    startCommand: uvicorn backend.main:app --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: EPHEMERIS_BACKEND
+        value: nasa
+      - key: BRAND_NAME
+        value: VedicTimeDemo
+      - key: DOMAIN
+        value: demo.example.com
+      - key: APP_BASE_URL
+        value: https://demo.example.com
+      - key: SUPPORT_EMAIL
+        value: support@demo.example.com
+      - key: MANGLIK_PRICE_USD
+        value: "19"
+      - key: DAILY_FOUNDING_PRICE_USD
+        value: "19"
+      - key: DAILY_RENEWAL_PRICE_USD
+        value: "29"
+      - key: LLM_PROVIDER
+        value: openai
+      - key: DATABASE_URL
+        fromDatabase:
+          name: vedic-timing-db
+          property: connectionString
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: CORS_ORIGINS
+        sync: false
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
+      - key: STRIPE_PRICE_ID_FOUNDING_ANNUAL
+        sync: false
+      - key: STRIPE_PRICE_ID_MANGLIK_PDF
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: RESEND_FROM_EMAIL
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+
+  - type: cron
+    name: vedic-daily-briefs
+    runtime: python
+    region: oregon
+    schedule: "15 * * * *"
+    buildCommand: |
+      pip install -r backend/requirements.txt
+      mkdir -p backend/data
+      if [ ! -f backend/data/de440s.bsp ]; then
+        curl -fsSL https://naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/de440s.bsp -o backend/data/de440s.bsp
+      fi
+    startCommand: python -m backend.jobs.send_daily_briefs
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: EPHEMERIS_BACKEND
+        value: nasa
+      - key: BRAND_NAME
+        value: VedicTimeDemo
+      - key: DOMAIN
+        value: demo.example.com
+      - key: APP_BASE_URL
+        value: https://demo.example.com
+      - key: SUPPORT_EMAIL
+        value: support@demo.example.com
+      - key: DATABASE_URL
+        fromDatabase:
+          name: vedic-timing-db
+          property: connectionString
+      - key: SESSION_SECRET
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: RESEND_FROM_EMAIL
+        sync: false

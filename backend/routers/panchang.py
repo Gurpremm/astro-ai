@@ -1,0 +1,198 @@
+"""Public Panchang, Flagship Cities, Geo Search, Festival Split & WhatsApp PNG Card endpoints."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any
+from zoneinfo import ZoneInfo
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import Response
+from timezonefinder import TimezoneFinder
+
+from backend.config import get_settings
+from backend.geo.cities import get_city_by_slug, list_flagship_cities
+from backend.geo.resolver import search_places
+from backend.jyotish.festivals import find_festival_by_slug, get_festivals_for_year
+from backend.jyotish.panchang import compute_day_panchang
+from backend.services.card_renderer import render_panchang_card_png
+from backend.services.rate_limit import require_rate_limit
+
+router = APIRouter(prefix="/api", tags=["panchang"])
+_TF = TimezoneFinder()
+
+
+def _validate_date_or_today(date_str: str | None, tz_name: str) -> str:
+    if date_str:
+        clean = date_str.strip()
+        try:
+            datetime.strptime(clean, "%Y-%m-%d")
+        except ValueError:
+            raise HTTPException(status_code=422, detail="Invalid date format. Expected YYYY-MM-DD.")
+        return clean
+    return datetime.now(ZoneInfo(tz_name)).date().isoformat()
+
+
+@router.get("/cities")
+def api_list_cities(include_reference: bool = Query(default=False)) -> dict[str, Any]:
+    settings = get_settings()
+    return {
+        "cities": list_flagship_cities(include_reference=include_reference),
+        "ephemeris_credit": settings.ephemeris_credit,
+    }
+
+
+@router.get(
+    "/places/search",
+    dependencies=[Depends(require_rate_limit("places_search", max_requests=20, window_seconds=60))],
+)
+async def api_search_places(
+    q: str = Query(..., min_length=2, max_length=120),
+    limit: int = Query(default=10, ge=1, le=20),
+) -> dict[str, Any]:
+    results = await search_places(q, limit=limit)
+    return {"query": q, "results": results}
+
+
+# Declared BEFORE /panchang/{city} so 'by-coords' never gets captured as a city slug
+@router.get("/panchang/by-coords")
+def api_panchang_by_coords(
+    lat: float = Query(..., ge=-90.0, le=90.0),
+    lon: float = Query(..., ge=-180.0, le=180.0),
+    timezone: str | None = Query(default=None),
+    date: str | None = Query(default=None),
+    city_label: str = Query(default="", max_length=120),
+    ayanamsha: str = Query(default="lahiri", pattern="^(lahiri|kp|raman)$"),
+) -> dict[str, Any]:
+    tz_name = (timezone or "").strip() or _TF.timezone_at(lat=lat, lng=lon) or "UTC"
+    try:
+        ZoneInfo(tz_name)
+    except Exception:
+        raise HTTPException(status_code=422, detail="Invalid IANA timezone identifier.")
+    target_date = _validate_date_or_today(date, tz_name)
+    settings = get_settings()
+    return compute_day_panchang(
+        date_str=target_date,
+        lat=lat,
+        lon=lon,
+        tz_name=tz_name,
+        city_label=city_label.strip(),
+        ayanamsha=ayanamsha,
+        backend=settings.ephemeris_backend,
+        include_upcoming_festivals=True,
+    )
+
+
+@router.get("/panchang/{city}")
+def api_city_panchang(
+    city: str,
+    date: str | None = Query(default=None),
+    ayanamsha: str = Query(default="lahiri", pattern="^(lahiri|kp|raman)$"),
+) -> dict[str, Any]:
+    city_obj = get_city_by_slug(city)
+    if not city_obj:
+        raise HTTPException(status_code=404, detail=f"Unknown city slug: {city}")
+    target_date = _validate_date_or_today(date, city_obj["timezone"])
+    settings = get_settings()
+    data = compute_day_panchang(
+        date_str=target_date,
+        lat=city_obj["lat"],
+        lon=city_obj["lon"],
+        tz_name=city_obj["timezone"],
+        city_label=city_obj["name"],
+        ayanamsha=ayanamsha,
+        backend=settings.ephemeris_backend,
+        include_upcoming_festivals=True,
+    )
+    data["city"] = city_obj
+    return data
+
+
+@router.get("/panchang/{city}/card.png")
+def api_city_panchang_card_png(
+    city: str,
+    date: str | None = Query(default=None),
+) -> Response:
+    city_obj = get_city_by_slug(city)
+    if not city_obj:
+        raise HTTPException(status_code=404, detail=f"Unknown city slug: {city}")
+    target_date = _validate_date_or_today(date, city_obj["timezone"])
+    settings = get_settings()
+    panchang = compute_day_panchang(
+        date_str=target_date,
+        lat=city_obj["lat"],
+        lon=city_obj["lon"],
+        tz_name=city_obj["timezone"],
+        city_label=city_obj["name"],
+        backend=settings.ephemeris_backend,
+        include_upcoming_festivals=True,
+    )
+    png_bytes = render_panchang_card_png(
+        panchang=panchang,
+        brand_name=settings.brand_name,
+        domain=settings.domain,
+        city_slug=city_obj["slug"],
+    )
+    return Response(
+        content=png_bytes,
+        media_type="image/png",
+        headers={
+            "Cache-Control": "public, max-age=1800",
+            "Content-Disposition": f'inline; filename="{city_obj["slug"]}-{target_date}-panchang.png"',
+        },
+    )
+
+
+@router.get("/festivals/{year}/{city}")
+def api_city_festivals(
+    year: int,
+    city: str,
+    slug: str | None = Query(default=None),
+) -> dict[str, Any]:
+    if year < 2025 or year > 2030:
+        raise HTTPException(status_code=422, detail="Supported festival years are 2025 through 2030.")
+    city_obj = get_city_by_slug(city)
+    if not city_obj:
+        raise HTTPException(status_code=404, detail=f"Unknown city slug: {city}")
+    settings = get_settings()
+    if slug:
+        items = find_festival_by_slug(
+            slug, year, city_obj["lat"], city_obj["lon"], city_obj["timezone"], backend=settings.ephemeris_backend
+        )
+    else:
+        items = get_festivals_for_year(
+            year, city_obj["lat"], city_obj["lon"], city_obj["timezone"], backend=settings.ephemeris_backend
+        )
+    return {
+        "year": year,
+        "city": city_obj,
+        "festivals": items,
+        "ephemeris_credit": settings.ephemeris_credit,
+    }
+
+
+@router.get("/festivals/{year}/{city}/{festival_slug}")
+def api_festival_detail(year: int, city: str, festival_slug: str) -> dict[str, Any]:
+    if year < 2025 or year > 2030:
+        raise HTTPException(status_code=422, detail="Supported festival years are 2025 through 2030.")
+    city_obj = get_city_by_slug(city)
+    if not city_obj:
+        raise HTTPException(status_code=404, detail=f"Unknown city slug: {city}")
+    settings = get_settings()
+    matches = find_festival_by_slug(
+        festival_slug,
+        year,
+        city_obj["lat"],
+        city_obj["lon"],
+        city_obj["timezone"],
+        backend=settings.ephemeris_backend,
+    )
+    if not matches:
+        raise HTTPException(status_code=404, detail=f"No festival found for slug '{festival_slug}' in {year}.")
+    return {
+        "year": year,
+        "city": city_obj,
+        "festival": matches[0],
+        "matches": matches,
+        "ephemeris_credit": settings.ephemeris_credit,
+    }

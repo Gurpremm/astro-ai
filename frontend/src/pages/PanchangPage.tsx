@@ -1,0 +1,419 @@
+import React, { useEffect, useState } from 'react';
+import { Calendar, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Share2, Sparkles, Users } from 'lucide-react';
+import { CitySelector } from '../components/CitySelector';
+import { ShareCardModal } from '../components/ShareCardModal';
+import { trackEvent } from '../lib/analytics';
+import { fetchCityPanchang, fetchCoordsPanchang } from '../lib/api';
+import { navigateTo } from '../lib/router';
+import type { FlagshipCity, PanchangResponse } from '../types/astro';
+
+interface PanchangPageProps {
+  cities: FlagshipCity[];
+  initialCitySlug: string;
+}
+
+function shiftDateIso(dateStr: string, deltaDays: number): string {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + deltaDays));
+  return dt.toISOString().slice(0, 10);
+}
+
+export const PanchangPage: React.FC<PanchangPageProps> = ({ cities, initialCitySlug }) => {
+  const [citySlug, setCitySlug] = useState(initialCitySlug || 'bay-area');
+  const [customPlace, setCustomPlace] = useState<{
+    name: string;
+    lat: number;
+    lon: number;
+    timezone?: string;
+  } | null>(null);
+  const [dateStr, setDateStr] = useState<string>('');
+  const requestKey = customPlace
+    ? `coords:${customPlace.lat}:${customPlace.lon}:${dateStr}`
+    : `city:${citySlug}:${dateStr}`;
+  const [fetchState, setFetchState] = useState<{
+    key: string;
+    data: PanchangResponse | null;
+    error: string;
+  }>({ key: '', data: null, error: '' });
+  const [showHoras, setShowHoras] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    const req = customPlace
+      ? fetchCoordsPanchang({
+          lat: customPlace.lat,
+          lon: customPlace.lon,
+          timezone: customPlace.timezone,
+          city_label: customPlace.name,
+          date: dateStr || undefined,
+        })
+      : fetchCityPanchang(citySlug, dateStr || undefined);
+
+    req
+      .then((res) => {
+        if (!active) return;
+        setFetchState({ key: requestKey, data: res, error: '' });
+        if (!dateStr) setDateStr(res.date);
+        trackEvent('page_view', window.location.pathname, customPlace ? 'custom' : citySlug);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setFetchState((prev) => ({
+          key: requestKey,
+          data: prev.data,
+          error: err instanceof Error ? err.message : 'Unable to load Panchang.',
+        }));
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [requestKey, citySlug, customPlace, dateStr]);
+
+  const loading = fetchState.key !== requestKey;
+  const { data, error } = fetchState;
+
+  const activeDisplayCity =
+    data?.city_label ||
+    cities.find((c) => c.slug === citySlug)?.name ||
+    'Bay Area, CA';
+
+  const t0 = data?.tithis?.[0];
+  const n0 = data?.nakshatras?.[0];
+  const y0 = data?.yogas?.[0];
+  const k0 = data?.karanas?.[0];
+  const m0 = data?.moon_rashis?.[0];
+
+  const featuredFestival =
+    data?.upcoming_festivals?.find((f) => f.differs_from_india || f.has_tradition_split) ||
+    data?.upcoming_festivals?.[0];
+
+  const effectiveSlugForLinks = customPlace ? 'bay-area' : citySlug;
+
+  return (
+    <div className="page-container">
+      <div className="page-header">
+        <div className="eyebrow-row">
+          <span>Local Sunrise Calculation</span>
+          <span>·</span>
+          <span>Zero Ads</span>
+          {data?.tz_abbr && (
+            <>
+              <span>·</span>
+              <span className="mono-num">{data.tz_abbr}</span>
+            </>
+          )}
+        </div>
+        <h1 className="hero-h1">
+          {activeDisplayCity} Panchang — {data?.date_display || dateStr || 'Today'}
+        </h1>
+        <p className="hero-subtitle">
+          Exact Vedic Tithi, Nakshatra end times, and auspicious/avoid clock windows anchored to local sunrise.
+        </p>
+      </div>
+
+      <div className="controls-bar">
+        <CitySelector
+          cities={cities}
+          activeSlug={customPlace ? '' : citySlug}
+          onSelectCitySlug={(slug) => {
+            setCustomPlace(null);
+            setCitySlug(slug);
+            trackEvent('city_switch', `/panchang/${slug}`, slug);
+            navigateTo(`/panchang/${slug}`);
+          }}
+          onSelectCustomPlace={(place) => {
+            setCustomPlace(place);
+            trackEvent('city_switch', window.location.pathname, 'custom_coords');
+          }}
+        />
+
+        <div className="date-stepper" aria-label="Choose Panchang date">
+          <button
+            id="btn-prev-day"
+            type="button"
+            className="step-btn"
+            aria-label="Previous day"
+            onClick={() => data && setDateStr(shiftDateIso(data.date, -1))}
+          >
+            <ChevronLeft size={16} />
+          </button>
+          <button
+            id="btn-today"
+            type="button"
+            className="step-btn"
+            onClick={() => setDateStr('')}
+          >
+            Today
+          </button>
+          <input
+            id="input-panchang-date"
+            type="date"
+            className="date-input"
+            aria-label="Pick Gregorian date"
+            value={dateStr || data?.date || ''}
+            onChange={(e) => {
+              if (e.target.value) setDateStr(e.target.value);
+            }}
+          />
+          <button
+            id="btn-next-day"
+            type="button"
+            className="step-btn"
+            aria-label="Next day"
+            onClick={() => data && setDateStr(shiftDateIso(data.date, 1))}
+          >
+            <ChevronRight size={16} />
+          </button>
+        </div>
+      </div>
+
+      {error && <div className="error-banner">{error}</div>}
+
+      {loading && !data ? (
+        <div className="editorial-card">
+          <p style={{ margin: 0, color: 'var(--ink-secondary)' }}>Computing local sunrise Panchang…</p>
+        </div>
+      ) : null}
+
+      {data && (
+        <>
+          <section className="editorial-card" aria-label="Today's 5 Vedic Limbs">
+            <div className="sun-strip">
+              <div className="metric-cell">
+                <span className="metric-label">Sunrise</span>
+                <span className="metric-val mono-num">{data.sunrise}</span>
+                <span className="metric-sub">Day length {data.day_length}</span>
+              </div>
+              <div className="metric-cell">
+                <span className="metric-label">Sunset</span>
+                <span className="metric-val mono-num">{data.sunset}</span>
+                <span className="metric-sub">Next sunrise {data.next_sunrise}</span>
+              </div>
+              <div className="metric-cell">
+                <span className="metric-label">Lunar Month</span>
+                <span className="metric-val">{data.lunar_month.amanta}</span>
+                <span className="metric-sub">Purnimanta: {data.lunar_month.purnimanta}</span>
+              </div>
+              <div className="metric-cell">
+                <span className="metric-label">Vara &amp; Color</span>
+                <span className="metric-val">{data.vara.english}</span>
+                <span className="metric-sub">{data.vara.color_bonus}</span>
+              </div>
+            </div>
+
+            <div className="limb-grid">
+              <div className="limb-row">
+                <div className="limb-row-head">
+                  <span className="metric-label">Tithi (Lunar Day)</span>
+                  <span className="mono-num metric-sub">
+                    Until {t0?.end_time}
+                  </span>
+                </div>
+                <div className="limb-title">{t0?.full_name}</div>
+                <div className="metric-sub">
+                  {t0?.paksha === 'Shukla' ? 'Waxing fortnight' : 'Waning fortnight'} (Day {t0?.number} of 15)
+                </div>
+              </div>
+
+              <div className="limb-row">
+                <div className="limb-row-head">
+                  <span className="metric-label">Nakshatra (Lunar Star)</span>
+                  <span className="mono-num metric-sub">
+                    Until {n0?.end_time}
+                  </span>
+                </div>
+                <div className="limb-title">{n0?.name}</div>
+                <div className="metric-sub">
+                  Lord: {n0?.lord} · Gana: {n0?.gana}
+                </div>
+              </div>
+
+              <div className="limb-row">
+                <div className="limb-row-head">
+                  <span className="metric-label">Nitya Yoga &amp; Karana</span>
+                  <span className="mono-num metric-sub">Karana until {k0?.end_time}</span>
+                </div>
+                <div className="limb-title">
+                  {y0?.name} / {k0?.name}
+                </div>
+                <div className="metric-sub">Sun in {data.sun_sign.display}</div>
+              </div>
+
+              <div className="limb-row">
+                <div className="limb-row-head">
+                  <span className="metric-label">Moon Rashi (Sign)</span>
+                  <span className="mono-num metric-sub">
+                    Until {m0?.end_time}
+                  </span>
+                </div>
+                <div className="limb-title">{m0?.display}</div>
+                <div className="metric-sub">Sign Lord: {m0?.lord}</div>
+              </div>
+            </div>
+          </section>
+
+          {featuredFestival && (
+            <section className="alert-banner" aria-label="Upcoming festival and date alert">
+              <div>
+                <p className="alert-banner-title">
+                  <Calendar size={15} style={{ display: 'inline', marginRight: 6 }} />
+                  Upcoming: {featuredFestival.name} — {featuredFestival.date_display}
+                </p>
+                <p className="alert-banner-copy">
+                  {featuredFestival.split_note ||
+                    `Observed on ${featuredFestival.date_display} in ${data.city_label} (India IST: ${featuredFestival.india_date_display}).`}
+                </p>
+              </div>
+              <a
+                id="link-featured-festival"
+                className="btn-secondary"
+                href={`/${featuredFestival.slug}/${featuredFestival.date.slice(0, 4)}/${effectiveSlugForLinks}`}
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigateTo(
+                    `/${featuredFestival.slug}/${featuredFestival.date.slice(0, 4)}/${effectiveSlugForLinks}`
+                  );
+                }}
+              >
+                US vs India Breakdown
+              </a>
+            </section>
+          )}
+
+          <section className="window-grid" aria-label="Auspicious and caution timing windows">
+            <div className="window-card window-card--good">
+              <h2 className="section-title" style={{ color: 'var(--positive-ink)' }}>
+                Supportive Windows
+              </h2>
+              <div className="window-row">
+                <div>
+                  <strong>Abhijit Muhurta</strong>
+                  {data.windows.abhijit_muhurta.wednesday_caution && (
+                    <div style={{ fontSize: 12.5, color: 'var(--warn-ink)' }}>
+                      Wednesday note: many traditions skip mid-day Abhijit on Budhavara.
+                    </div>
+                  )}
+                </div>
+                <span className="mono-num" style={{ fontWeight: 700, color: 'var(--positive-ink)' }}>
+                  {data.windows.abhijit_muhurta.display}
+                </span>
+              </div>
+              <div className="window-row">
+                <div>
+                  <strong>Brahma Muhurta</strong>
+                  <div style={{ fontSize: 12.5, color: 'var(--ink-secondary)' }}>Pre-dawn reflection &amp; study</div>
+                </div>
+                <span className="mono-num" style={{ fontWeight: 700, color: 'var(--positive-ink)' }}>
+                  {data.windows.brahma_muhurta.display}
+                </span>
+              </div>
+            </div>
+
+            <div className="window-card window-card--avoid">
+              <h2 className="section-title" style={{ color: 'var(--danger-ink)' }}>
+                Windows to Avoid for New Starts
+              </h2>
+              <div className="window-row">
+                <strong>Rahu Kaal / Rahu Kalam</strong>
+                <span className="mono-num" style={{ fontWeight: 700, color: 'var(--danger-ink)' }}>
+                  {data.windows.rahu_kaal.display}
+                </span>
+              </div>
+              <div className="window-row">
+                <strong>Yamaganda</strong>
+                <span className="mono-num" style={{ fontWeight: 700, color: 'var(--danger-ink)' }}>
+                  {data.windows.yamaganda.display}
+                </span>
+              </div>
+              <div className="window-row">
+                <strong>Gulika Kaal</strong>
+                <span className="mono-num" style={{ fontWeight: 700, color: 'var(--danger-ink)' }}>
+                  {data.windows.gulika_kaal.display}
+                </span>
+              </div>
+            </div>
+          </section>
+
+          <section className="editorial-card editorial-card--subtle" aria-label="Share card and family timing actions">
+            <div className="btn-row" style={{ justifyContent: 'space-between' }}>
+              <div className="btn-row">
+                <button
+                  id="btn-share-whatsapp"
+                  type="button"
+                  className="btn-whatsapp"
+                  onClick={() => setShareOpen(true)}
+                >
+                  <Share2 size={17} />
+                  Share Today&apos;s Card on WhatsApp
+                </button>
+                <a
+                  id="cta-open-daily"
+                  href="/daily"
+                  className="btn-primary"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigateTo('/daily');
+                  }}
+                >
+                  <Users size={17} />
+                  See Green / Amber / Red for Your Family
+                </a>
+              </div>
+
+              <button
+                id="btn-toggle-horas"
+                type="button"
+                className="btn-ghost"
+                onClick={() => setShowHoras((v) => !v)}
+              >
+                <Sparkles size={15} />
+                {showHoras ? 'Hide 24 Planetary Horas' : 'View 24 Planetary Horas'}
+                {showHoras ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+              </button>
+            </div>
+
+            {showHoras && (
+              <div className="hora-table-wrap">
+                <table className="hora-table">
+                  <thead>
+                    <tr>
+                      <th>Hora</th>
+                      <th>Period</th>
+                      <th>Planet</th>
+                      <th>Local Window</th>
+                      <th>Quality</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.horas.map((h) => (
+                      <tr key={h.index}>
+                        <td className="mono-num">#{h.index}</td>
+                        <td>{h.period}</td>
+                        <td>{h.lord}</td>
+                        <td className="mono-num">{h.display}</td>
+                        <td>{h.quality}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+
+          <ShareCardModal
+            open={shareOpen}
+            citySlug={effectiveSlugForLinks}
+            cityLabel={data.city_label}
+            dateStr={data.date}
+            dateDisplay={data.date_display}
+            tithiName={t0?.full_name || ''}
+            rahuKaal={data.windows.rahu_kaal.display}
+            onClose={() => setShareOpen(false)}
+          />
+        </>
+      )}
+    </div>
+  );
+};

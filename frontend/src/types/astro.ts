@@ -354,3 +354,20 @@ export interface BillingStatusResponse {
   fulfilled_at: string | null;
   pdf_download_url: string | null;
 }
+
+export interface UserPurchase {
+  id: string;
+  product_code: 'founding_annual' | 'manglik_pdf';
+  amount_cents: number;
+  currency: string;
+  status: string;
+  created_at: string | null;
+  fulfilled_at: string | null;
+  pdf_download_url: string | null;
+}
+
+export interface UpdatePreferencesInput {
+  home_city_slug?: string;
+  email_brief_enabled?: boolean;
+  brief_hour_local?: number;
+}

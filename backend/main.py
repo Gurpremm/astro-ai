@@ -40,7 +40,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=_settings.cors_origins_list,
     allow_credentials=True,
-    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Content-Type", "Accept", "X-Requested-With"],
 )
 
@@ -65,7 +65,8 @@ app.include_router(manglik.router)
 app.include_router(auth.router)
 app.include_router(billing.router)
 app.include_router(analytics.router)
-app.include_router(patrika_legacy.router)
+if _settings.enable_legacy_patrika_api:
+    app.include_router(patrika_legacy.router)
 
 
 @app.get("/api/health")

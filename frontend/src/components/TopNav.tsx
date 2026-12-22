@@ -8,10 +8,17 @@ interface TopNavProps {
   pathname: string;
   user: AuthUser | null;
   onOpenAuth: () => void;
+  onOpenAccount: () => void;
   onLogout: () => void;
 }
 
-export const TopNav: React.FC<TopNavProps> = ({ pathname, user, onOpenAuth, onLogout }) => {
+export const TopNav: React.FC<TopNavProps> = ({
+  pathname,
+  user,
+  onOpenAuth,
+  onOpenAccount,
+  onLogout,
+}) => {
   const { brandName } = useBrandConfig();
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -73,14 +80,17 @@ export const TopNav: React.FC<TopNavProps> = ({ pathname, user, onOpenAuth, onLo
         <div className="nav-actions">
           {user ? (
             <div className="desktop-only nav-user-chip">
-              <span
-                className="nav-tab nav-tab--active"
-                title={user.email}
-                style={{ fontSize: 13 }}
+              <button
+                id="btn-open-account"
+                type="button"
+                className="btn-secondary"
+                style={{ minHeight: 38, padding: '6px 12px', fontSize: 13 }}
+                aria-label="Open account and preferences"
+                onClick={onOpenAccount}
               >
                 <UserCheck size={15} style={{ marginRight: 5 }} />
                 {user.founding_member_active ? 'Founding Member' : user.email.split('@')[0]}
-              </span>
+              </button>
               <button
                 id="btn-logout"
                 type="button"
@@ -143,17 +153,30 @@ export const TopNav: React.FC<TopNavProps> = ({ pathname, user, onOpenAuth, onLo
           Manglik Check
         </a>
         {user ? (
-          <button
-            id="btn-mobile-logout"
-            type="button"
-            className="btn-secondary"
-            onClick={() => {
-              setMobileOpen(false);
-              onLogout();
-            }}
-          >
-            Sign out ({user.email})
-          </button>
+          <>
+            <button
+              id="btn-mobile-account"
+              type="button"
+              className="btn-secondary"
+              onClick={() => {
+                setMobileOpen(false);
+                onOpenAccount();
+              }}
+            >
+              Account &amp; Preferences
+            </button>
+            <button
+              id="btn-mobile-logout"
+              type="button"
+              className="btn-ghost"
+              onClick={() => {
+                setMobileOpen(false);
+                onLogout();
+              }}
+            >
+              Sign out ({user.email})
+            </button>
+          </>
         ) : (
           <button
             id="btn-mobile-auth"

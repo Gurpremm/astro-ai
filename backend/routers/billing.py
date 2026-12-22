@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 import hmac
+import json
+from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from backend.config import get_settings
-from backend.db import Purchase, User, get_db
-from backend.services.auth_service import get_optional_user, hash_token, normalize_email
+from backend.db import AnalyticsEvent, Purchase, User, WaitlistSignup, get_db
+from backend.services.auth_service import email_hash, get_optional_user, hash_token, normalize_email
 from backend.services.billing_service import (
     ALLOWED_COUNTRIES,
     create_checkout,
@@ -30,6 +33,15 @@ class CheckoutRequest(BaseModel):
     billing_country: str = Field(..., min_length=2, max_length=4)
     terms_accepted: bool = False
     manglik_payload: dict[str, Any] | None = None
+
+
+class WaitlistRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    product_code: str = Field(..., pattern="^(founding_annual|manglik_pdf)$")
+    email: str = Field(..., min_length=5, max_length=255, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+    billing_country: str = Field(default="US", min_length=2, max_length=4)
+    source_route: str = Field(default="/daily", max_length=256)
 
 
 @router.get("/config")
@@ -71,6 +83,73 @@ def api_create_checkout(
         manglik_payload=req.manglik_payload,
         cf_ip_country=cf_country,
     )
+
+
+@router.post(
+    "/waitlist",
+    dependencies=[Depends(require_rate_limit("billing_waitlist", max_requests=10, window_seconds=3600))],
+)
+def api_join_waitlist(
+    req: WaitlistRequest,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    norm_email = normalize_email(req.email)
+    country = req.billing_country.strip().upper()[:4] or "US"
+    route = (req.source_route or "/daily").strip()[:256]
+    eh = email_hash(norm_email)
+    now = datetime.now(timezone.utc)
+
+    existing = (
+        db.query(WaitlistSignup)
+        .filter(
+            WaitlistSignup.email == norm_email,
+            WaitlistSignup.product_code == req.product_code,
+        )
+        .first()
+    )
+    if existing:
+        existing.billing_country = country
+        existing.source_route = route
+        existing.updated_at = now
+        db.commit()
+    else:
+        row = WaitlistSignup(
+            email=norm_email,
+            email_hash=eh,
+            product_code=req.product_code,
+            billing_country=country,
+            source_route=route,
+        )
+        db.add(row)
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            existing = (
+                db.query(WaitlistSignup)
+                .filter(
+                    WaitlistSignup.email == norm_email,
+                    WaitlistSignup.product_code == req.product_code,
+                )
+                .first()
+            )
+            if existing:
+                existing.billing_country = country
+                existing.source_route = route
+                existing.updated_at = now
+                db.commit()
+
+    db.add(
+        AnalyticsEvent(
+            event_name="waitlist_join",
+            route=route,
+            city_slug="",
+            anon_hash=eh[:32],
+            meta_json=json.dumps({"product_code": req.product_code, "country": country}),
+        )
+    )
+    db.commit()
+    return {"joined": True, "product_code": req.product_code}
 
 
 @router.post("/webhook")

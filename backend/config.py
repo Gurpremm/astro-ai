@@ -62,6 +62,8 @@ class Settings(BaseSettings):
     )
     database_url: str = ""
     rate_limit_enabled: bool = True
+    trust_cloudflare_headers: bool = False
+    enable_legacy_patrika_api: bool | None = None
 
     # Billing (Stripe + optional PayPal fallback)
     stripe_secret_key: str = ""
@@ -85,6 +87,16 @@ class Settings(BaseSettings):
             raise ValueError(
                 "EPHEMERIS_BACKEND must be 'nasa' in production (AGPLv3 Swiss Ephemeris is disallowed)."
             )
+
+        if self.environment == "production":
+            sec = (self.session_secret or "").strip()
+            if sec.startswith("dev-only-") or len(sec) < 32:
+                raise ValueError(
+                    "SESSION_SECRET must be set to a random 32+ character secret in production."
+                )
+
+        if self.enable_legacy_patrika_api is None:
+            self.enable_legacy_patrika_api = self.environment != "production"
 
         if "LLM_PROVIDER" not in os.environ and os.getenv("DEFAULT_LLM_PROVIDER"):
             fallback_provider = os.getenv("DEFAULT_LLM_PROVIDER", "").strip().lower()

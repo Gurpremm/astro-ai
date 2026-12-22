@@ -41,27 +41,44 @@ def send_email_via_resend(to_email: str, subject: str, html_body: str, text_body
     return {"status": "sent", "id": str(data.get("id", ""))}
 
 
-def send_magic_link_email(to_email: str, verify_url: str) -> dict[str, Any]:
+def send_magic_link_email(to_email: str, verify_url: str, otp_code: str | None = None) -> dict[str, Any]:
     settings = get_settings()
     safe_brand = html.escape(settings.brand_name)
     safe_url = html.escape(verify_url)
-    subject = f"Sign in to {settings.brand_name}"
+    safe_otp = html.escape(otp_code) if otp_code else ""
+    subject = (
+        f"Your {settings.brand_name} sign-in code: {otp_code}"
+        if otp_code
+        else f"Sign in to {settings.brand_name}"
+    )
+    otp_block = (
+        "<div style=\"margin:18px 0;padding:14px 16px;background:#F3ECE0;border:1px solid #D9CBB8;border-radius:6px;text-align:center;\">"
+        "<div style=\"font-family:sans-serif;font-size:11px;letter-spacing:1px;text-transform:uppercase;color:#6B5B4E;margin-bottom:6px;\">"
+        "Or enter this 6-digit code in your browser</div>"
+        f"<div style=\"font-family:ui-monospace,Menlo,monospace;font-size:28px;font-weight:700;letter-spacing:6px;color:#241C15;\">{safe_otp}</div>"
+        "</div>"
+        if otp_code
+        else ""
+    )
     html_body = (
         "<div style=\"font-family:Georgia,serif;max-width:560px;margin:0 auto;padding:24px;"
-        "background:#FAF6EF;color:#241C15;border:1px solid #D9CBB8;border-radius:12px;\">"
+        "background:#FAF6EF;color:#241C15;border:1px solid #D9CBB8;border-radius:8px;\">"
         f"<p style=\"font-family:sans-serif;font-size:12px;letter-spacing:1.2px;color:#B83B28;margin:0 0 8px;\">{safe_brand.upper()}</p>"
-        "<h1 style=\"font-size:24px;margin:0 0 12px;\">Your one-click sign-in link</h1>"
+        "<h1 style=\"font-size:24px;margin:0 0 12px;\">Sign in to your account</h1>"
         "<p style=\"font-family:sans-serif;font-size:15px;line-height:1.5;color:#524438;\">"
-        "Click the button below to access your saved Family Daily Timing dashboard and reports. "
-        f"This link expires in {settings.magic_link_ttl_minutes} minutes and works once.</p>"
+        "Use the one-click link below or enter the 6-digit code on the page where you requested sign-in. "
+        f"Valid for {settings.magic_link_ttl_minutes} minutes and works once.</p>"
+        f"{otp_block}"
         f"<p style=\"margin:22px 0;\"><a href=\"{safe_url}\" style=\"display:inline-block;background:#B83B28;"
-        "color:#FFFFFF;text-decoration:none;padding:12px 22px;border-radius:8px;font-family:sans-serif;font-weight:600;\">"
+        "color:#FFFFFF;text-decoration:none;padding:12px 22px;border-radius:6px;font-family:sans-serif;font-weight:600;\">"
         "Sign in now</a></p>"
         f"<p style=\"font-family:sans-serif;font-size:12px;color:#6B5B4E;\">Sent by {safe_brand} · Ad-free Vedic Timing</p>"
         "</div>"
     )
+    text_otp = f"Or enter this 6-digit code: {otp_code}\n\n" if otp_code else ""
     text_body = (
         f"Sign in to {settings.brand_name}\n\n"
+        f"{text_otp}"
         f"Open this one-time link within {settings.magic_link_ttl_minutes} minutes:\n{verify_url}\n"
     )
     return send_email_via_resend(to_email, subject, html_body, text_body)

@@ -21,7 +21,16 @@ from backend.llm.context_builder import build_system_prompt
 from backend.llm.providers import resolve_llm_config, stream_pandit_response
 from backend.services.auth_service import require_user
 
-router = APIRouter(prefix="/api", tags=["patrika"])
+def _require_legacy_patrika_enabled() -> None:
+    if not get_settings().enable_legacy_patrika_api:
+        raise HTTPException(status_code=404, detail="API endpoint not found")
+
+
+router = APIRouter(
+    prefix="/api",
+    tags=["patrika"],
+    dependencies=[Depends(_require_legacy_patrika_enabled)],
+)
 
 
 class CreateProfileRequest(BaseModel):

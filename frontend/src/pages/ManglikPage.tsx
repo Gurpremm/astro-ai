@@ -297,6 +297,36 @@ export const ManglikPage: React.FC<ManglikPageProps> = ({ user }) => {
               </h2>
               <p style={{ marginTop: 0, color: 'var(--ink-secondary)' }}>{activeManglik.details}</p>
 
+              <div className="mars-audit-strip" aria-label="Three-frame Mars placement audit">
+                <div className="mars-audit-cell">
+                  <span className="metric-label">From Lagna (D1)</span>
+                  <div className="mono-num" style={{ fontWeight: 700, fontSize: 14, marginTop: 2 }}>
+                    House {activeManglik.placements.mars_house_from_lagna}
+                  </div>
+                  <div style={{ fontSize: 12, color: activeManglik.placements.from_lagna_dosha ? 'var(--warn-ink)' : 'var(--positive-ink)' }}>
+                    {activeManglik.placements.from_lagna_dosha ? 'Dosha House' : 'Clear'}
+                  </div>
+                </div>
+                <div className="mars-audit-cell">
+                  <span className="metric-label">From Moon</span>
+                  <div className="mono-num" style={{ fontWeight: 700, fontSize: 14, marginTop: 2 }}>
+                    House {activeManglik.placements.mars_house_from_moon}
+                  </div>
+                  <div style={{ fontSize: 12, color: activeManglik.placements.from_moon_dosha ? 'var(--warn-ink)' : 'var(--positive-ink)' }}>
+                    {activeManglik.placements.from_moon_dosha ? 'Dosha House' : 'Clear'}
+                  </div>
+                </div>
+                <div className="mars-audit-cell">
+                  <span className="metric-label">From Venus</span>
+                  <div className="mono-num" style={{ fontWeight: 700, fontSize: 14, marginTop: 2 }}>
+                    House {activeManglik.placements.mars_house_from_venus}
+                  </div>
+                  <div style={{ fontSize: 12, color: activeManglik.placements.from_venus_dosha ? 'var(--warn-ink)' : 'var(--positive-ink)' }}>
+                    {activeManglik.placements.from_venus_dosha ? 'Dosha House' : 'Clear'}
+                  </div>
+                </div>
+              </div>
+
               {activeManglik.regional_note && (
                 <div className="info-banner" style={{ marginBottom: 14 }}>
                   {activeManglik.regional_note}

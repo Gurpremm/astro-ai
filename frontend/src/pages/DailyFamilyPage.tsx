@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
-import { Cake, Plus, Sparkles, Trash2, Users } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Cake, Pencil, Plus, Sparkles, Trash2, Users } from 'lucide-react';
 import { CheckoutModal } from '../components/CheckoutModal';
 import { CitySelector } from '../components/CitySelector';
+import { HouseholdOverlapStrip } from '../components/HouseholdOverlapStrip';
 import { PlaceAutocomplete } from '../components/PlaceAutocomplete';
 import { TrafficLightBadge } from '../components/TrafficLightBadge';
 import { useBrandConfig } from '../config/brand';
@@ -14,6 +15,7 @@ import {
   fetchMyFamily,
   fetchSampleFamily,
   saveFamilyProfile,
+  updateFamilyProfile,
 } from '../lib/api';
 import type {
   AuthUser,
@@ -28,16 +30,90 @@ interface DailyFamilyPageProps {
   onOpenAuth: () => void;
 }
 
+const GUEST_STORAGE_KEY = 'vt_guest_family_v1';
+
+const DEFAULT_PLACE = {
+  place_name: 'Sunnyvale, CA, US',
+  lat: 37.3688,
+  lon: -122.0363,
+  timezone: 'America/Los_Angeles',
+};
+
+function readGuestStorage(): DailyMemberInput[] {
+  try {
+    const raw = window.localStorage.getItem(GUEST_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (m) =>
+          m &&
+          typeof m === 'object' &&
+          typeof m.name === 'string' &&
+          m.name.trim().length > 0 &&
+          typeof m.birth_date === 'string' &&
+          typeof m.birth_time === 'string' &&
+          typeof m.lat === 'number' &&
+          typeof m.lon === 'number' &&
+          !String(m.id || '').startsWith('sample-')
+      )
+      .slice(0, 5);
+  } catch {
+    return [];
+  }
+}
+
+function writeGuestStorage(items: DailyMemberInput[]): void {
+  try {
+    const clean = items
+      .filter((m) => !String(m.id || '').startsWith('sample-'))
+      .slice(0, 5)
+      .map((m) => ({
+        id: m.id,
+        name: m.name,
+        relationship_label: m.relationship_label || 'Family',
+        birth_date: m.birth_date,
+        birth_time: m.birth_time,
+        place_name: m.place_name,
+        lat: m.lat,
+        lon: m.lon,
+        timezone: m.timezone,
+      }));
+    if (clean.length === 0) {
+      window.localStorage.removeItem(GUEST_STORAGE_KEY);
+    } else {
+      window.localStorage.setItem(GUEST_STORAGE_KEY, JSON.stringify(clean));
+    }
+  } catch {
+    // ignore storage errors (e.g. Safari private mode)
+  }
+}
+
+function dedupeKey(m: { name?: string; birth_date?: string; birth_time?: string }): string {
+  const name = (m.name || '').trim().toLowerCase();
+  const dob = (m.birth_date || '').trim();
+  const tob = (m.birth_time || '').trim().slice(0, 5);
+  return `${name}|${dob}|${tob}`;
+}
+
 export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({ cities, user, onOpenAuth }) => {
   const cfg = useBrandConfig();
   const [citySlug, setCitySlug] = useState(user?.home_city_slug || 'bay-area');
+  const [citySyncedForUser, setCitySyncedForUser] = useState<string | null>(null);
+  const effectiveCitySlug =
+    user?.home_city_slug && citySyncedForUser !== user.id ? user.home_city_slug : citySlug;
   const [dateStr, setDateStr] = useState('');
-  const [members, setMembers] = useState<DailyMemberInput[]>([]);
+  const [members, setMembers] = useState<DailyMemberInput[]>(() =>
+    user ? [] : readGuestStorage()
+  );
   const [timing, setTiming] = useState<FamilyTimingResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [syncNotice, setSyncNotice] = useState('');
 
-  const [showAddForm, setShowAddForm] = useState(false);
+  const [showForm, setShowForm] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [newName, setNewName] = useState('');
   const [newRel, setNewRel] = useState('Self');
   const [newBirthDate, setNewBirthDate] = useState('1991-04-18');
@@ -47,52 +123,17 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({ cities, user, 
     lat: number;
     lon: number;
     timezone?: string;
-  }>({
-    place_name: 'Sunnyvale, CA, US',
-    lat: 37.3688,
-    lon: -122.0363,
-    timezone: 'America/Los_Angeles',
-  });
+  }>(DEFAULT_PLACE);
 
   const [explanations, setExplanations] = useState<Record<string, { text: string; loading: boolean }>>({});
   const [checkoutOpen, setCheckoutOpen] = useState(false);
 
-  useEffect(() => {
-    trackEvent('page_view', '/daily', citySlug);
-  }, [citySlug]);
+  const prevUserIdRef = useRef<string | null>(null);
+  const syncInFlightRef = useRef(false);
 
   useEffect(() => {
-    if (!user) return;
-    let active = true;
-    fetchMyFamily(citySlug, dateStr || undefined)
-      .then((res) => {
-        if (!active) return;
-        setMembers(res.profiles);
-        setTiming(res.timing);
-        if (res.timing && !dateStr) setDateStr(res.timing.date);
-      })
-      .catch(() => undefined);
-    return () => {
-      active = false;
-    };
-  }, [user, citySlug, dateStr]);
-
-  const handleLoadSample = async () => {
-    setError('');
-    setLoading(true);
-    setExplanations({});
-    trackEvent('sample_family_load', '/daily', citySlug);
-    try {
-      const res = await fetchSampleFamily(citySlug, dateStr || undefined);
-      setMembers(res.sample_profiles);
-      setTiming(res.timing);
-      if (!dateStr) setDateStr(res.timing.date);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Unable to compute sample family timing.');
-    } finally {
-      setLoading(false);
-    }
-  };
+    trackEvent('page_view', '/daily', effectiveCitySlug);
+  }, [effectiveCitySlug]);
 
   const refreshGuestTiming = async (nextMembers: DailyMemberInput[], slug: string, dt?: string) => {
     if (nextMembers.length === 0) {
@@ -116,55 +157,244 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({ cities, user, 
     }
   };
 
-  const handleAddMember = async (e: React.FormEvent) => {
+  // Hydrate guest timing on mount if signed out, and clear private data asynchronously on logout
+  useEffect(() => {
+    const prevId = prevUserIdRef.current;
+    const currId = user?.id || null;
+    prevUserIdRef.current = currId;
+    if (currId) return;
+
+    const stored = readGuestStorage();
+    const timer = window.setTimeout(() => {
+      if (prevId && !currId) {
+        setMembers(stored);
+        setTiming(null);
+        setExplanations({});
+        setSyncNotice('');
+        setEditingId(null);
+        setShowForm(false);
+        setCitySyncedForUser(null);
+      }
+      if (stored.length > 0) {
+        void refreshGuestTiming(stored, effectiveCitySlug, dateStr || undefined);
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id]);
+
+  // One-time guarded guest-to-account auto-sync keyed strictly on user?.id
+  useEffect(() => {
+    if (!user?.id || syncInFlightRef.current) return;
+    const localGuests = readGuestStorage();
+    if (localGuests.length === 0) return;
+
+    syncInFlightRef.current = true;
+    let active = true;
+
+    (async () => {
+      try {
+        const existingRes = await fetchMyFamily(user.home_city_slug || citySlug, dateStr || undefined);
+        const existingKeys = new Set(existingRes.profiles.map((p) => dedupeKey(p)));
+        let slotsLeft = Math.max(0, 5 - existingRes.profiles.length);
+        const remaining: DailyMemberInput[] = [];
+        let syncedCount = 0;
+
+        for (const guest of localGuests) {
+          const key = dedupeKey(guest);
+          if (existingKeys.has(key)) {
+            continue;
+          }
+          if (slotsLeft <= 0 || !guest.birth_date || !guest.birth_time || guest.lat == null || guest.lon == null) {
+            remaining.push(guest);
+            continue;
+          }
+          try {
+            await saveFamilyProfile({
+              name: guest.name.trim(),
+              relationship_label: guest.relationship_label || 'Family',
+              birth_date: guest.birth_date,
+              birth_time: guest.birth_time.slice(0, 5),
+              place_name: guest.place_name || 'Unknown',
+              lat: guest.lat,
+              lon: guest.lon,
+              timezone: guest.timezone,
+            });
+            existingKeys.add(key);
+            slotsLeft -= 1;
+            syncedCount += 1;
+          } catch {
+            remaining.push(guest);
+          }
+        }
+
+        writeGuestStorage(remaining);
+        if (!active) return;
+
+        if (syncedCount > 0) {
+          const refreshed = await fetchMyFamily(user.home_city_slug || citySlug, dateStr || undefined);
+          if (!active) return;
+          setMembers(refreshed.profiles);
+          setTiming(refreshed.timing);
+          setSyncNotice(
+            `Synced ${syncedCount} ${syncedCount === 1 ? 'profile' : 'profiles'} from this browser to your account.`
+          );
+        }
+      } finally {
+        syncInFlightRef.current = false;
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id]);
+
+  // Fetch saved profiles for authenticated users when city/date/user changes
+  useEffect(() => {
+    if (!user) return;
+    let active = true;
+    fetchMyFamily(citySlug, dateStr || undefined)
+      .then((res) => {
+        if (!active) return;
+        setMembers(res.profiles);
+        setTiming(res.timing);
+        if (res.timing && !dateStr) setDateStr(res.timing.date);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [user, citySlug, dateStr]);
+
+  const resetForm = () => {
+    setEditingId(null);
+    setNewName('');
+    setNewRel('Self');
+    setNewBirthDate('1991-04-18');
+    setNewBirthTime('07:45');
+    setNewPlace(DEFAULT_PLACE);
+    setShowForm(false);
+  };
+
+  const handleLoadSample = async () => {
+    setError('');
+    setSyncNotice('');
+    setEditingId(null);
+    setShowForm(false);
+    setLoading(true);
+    setExplanations({});
+    trackEvent('sample_family_load', '/daily', citySlug);
+    try {
+      const res = await fetchSampleFamily(citySlug, dateStr || undefined);
+      setMembers(res.sample_profiles);
+      setTiming(res.timing);
+      if (!dateStr) setDateStr(res.timing.date);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Unable to compute sample family timing.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleEditMember = (memberId: string) => {
+    const source = members.find((m) => m.id === memberId);
+    if (!source || memberId.startsWith('sample-')) return;
+    setError('');
+    setEditingId(memberId);
+    setNewName(source.name || '');
+    setNewRel(source.relationship_label || 'Family');
+    setNewBirthDate(source.birth_date || '1991-04-18');
+    setNewBirthTime((source.birth_time || '07:45').slice(0, 5));
+    setNewPlace({
+      place_name: source.place_name || DEFAULT_PLACE.place_name,
+      lat: typeof source.lat === 'number' ? source.lat : DEFAULT_PLACE.lat,
+      lon: typeof source.lon === 'number' ? source.lon : DEFAULT_PLACE.lon,
+      timezone: source.timezone || DEFAULT_PLACE.timezone,
+    });
+    setShowForm(true);
+  };
+
+  const handleSubmitForm = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (members.length >= 5) {
+    const trimmedName = newName.trim();
+    if (!trimmedName) {
+      setError('Please enter a name or nickname.');
+      return;
+    }
+    const isEditing = Boolean(editingId);
+    if (!isEditing && members.length >= 5) {
       setError('Up to 5 family profiles are supported per household view.');
       return;
     }
     setError('');
+
+    const payload = {
+      name: trimmedName,
+      relationship_label: newRel,
+      birth_date: newBirthDate,
+      birth_time: newBirthTime.slice(0, 5),
+      place_name: newPlace.place_name.trim() || DEFAULT_PLACE.place_name,
+      lat: newPlace.lat,
+      lon: newPlace.lon,
+      timezone: newPlace.timezone,
+    };
+
     if (user) {
       try {
-        await saveFamilyProfile({
-          name: newName.trim(),
-          relationship_label: newRel,
-          birth_date: newBirthDate,
-          birth_time: newBirthTime,
-          place_name: newPlace.place_name,
-          lat: newPlace.lat,
-          lon: newPlace.lon,
-          timezone: newPlace.timezone,
-        });
+        if (isEditing && editingId && !editingId.startsWith('sample-') && !editingId.startsWith('guest-')) {
+          await updateFamilyProfile(editingId, payload);
+        } else {
+          await saveFamilyProfile(payload);
+        }
         const refreshed = await fetchMyFamily(citySlug, dateStr || undefined);
         setMembers(refreshed.profiles);
         setTiming(refreshed.timing);
-        setNewName('');
-        setShowAddForm(false);
+        resetForm();
       } catch (err) {
         setError(err instanceof ApiError ? err.message : 'Could not save family profile.');
       }
       return;
     }
 
+    if (isEditing && editingId) {
+      // Strip precomputed natal fields so backend recomputes Moon/Nakshatra/Tithi
+      const updatedList = members.map((m) =>
+        m.id === editingId
+          ? {
+              id: editingId,
+              name: payload.name,
+              relationship_label: payload.relationship_label,
+              birth_date: payload.birth_date,
+              birth_time: payload.birth_time,
+              place_name: payload.place_name,
+              lat: payload.lat,
+              lon: payload.lon,
+              timezone: payload.timezone,
+            }
+          : m
+      );
+      setMembers(updatedList);
+      writeGuestStorage(updatedList);
+      resetForm();
+      await refreshGuestTiming(updatedList, citySlug, dateStr || undefined);
+      return;
+    }
+
     const guestMember: DailyMemberInput = {
       id: `guest-${Date.now()}`,
-      name: newName.trim(),
-      relationship_label: newRel,
-      birth_date: newBirthDate,
-      birth_time: newBirthTime,
-      place_name: newPlace.place_name,
-      lat: newPlace.lat,
-      lon: newPlace.lon,
-      timezone: newPlace.timezone,
+      ...payload,
     };
-    const nextList = [...members, guestMember];
+    const nextList = [...members.filter((m) => !String(m.id || '').startsWith('sample-')), guestMember].slice(0, 5);
     setMembers(nextList);
-    setNewName('');
-    setShowAddForm(false);
+    writeGuestStorage(nextList);
+    resetForm();
     await refreshGuestTiming(nextList, citySlug, dateStr || undefined);
   };
 
   const handleRemoveMember = async (memberId: string) => {
+    if (editingId === memberId) resetForm();
     if (user && !memberId.startsWith('sample-') && !memberId.startsWith('guest-')) {
       await deleteFamilyProfile(memberId).catch(() => undefined);
       const refreshed = await fetchMyFamily(citySlug, dateStr || undefined);
@@ -174,10 +404,16 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({ cities, user, 
     }
     const nextList = members.filter((m, idx) => (m.id || `member-${idx}`) !== memberId);
     setMembers(nextList);
+    if (!user) writeGuestStorage(nextList);
     await refreshGuestTiming(nextList, citySlug, dateStr || undefined);
   };
 
-  const handleExplainMember = async (memberId: string, facts: Record<string, string | number | boolean>, defaultText: string, status: string) => {
+  const handleExplainMember = async (
+    memberId: string,
+    facts: Record<string, string | number | boolean>,
+    defaultText: string,
+    status: string
+  ) => {
     setExplanations((prev) => ({ ...prev, [memberId]: { text: prev[memberId]?.text || '', loading: true } }));
     trackEvent('daily_explain_click', '/daily', citySlug, { status });
     try {
@@ -211,10 +447,11 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({ cities, user, 
       <div className="controls-bar">
         <CitySelector
           cities={cities}
-          activeSlug={citySlug}
+          activeSlug={effectiveCitySlug}
           showSearch={false}
           onSelectCitySlug={(slug) => {
             setCitySlug(slug);
+            if (user?.id) setCitySyncedForUser(user.id);
             if (!user && members.length > 0) {
               void refreshGuestTiming(members, slug, dateStr || undefined);
             }
@@ -237,6 +474,8 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({ cities, user, 
         />
       </div>
 
+      {syncNotice && <div id="guest-sync-banner" className="info-banner">{syncNotice}</div>}
+
       <section className="editorial-card editorial-card--subtle" aria-label="Quick start actions">
         <div className="btn-row" style={{ justifyContent: 'space-between' }}>
           <div className="btn-row">
@@ -253,8 +492,20 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({ cities, user, 
               id="btn-toggle-add-member"
               type="button"
               className="btn-secondary"
-              disabled={members.length >= 5}
-              onClick={() => setShowAddForm((prev) => !prev)}
+              disabled={!editingId && members.length >= 5}
+              onClick={() => {
+                if (showForm && !editingId) {
+                  resetForm();
+                } else {
+                  setEditingId(null);
+                  setNewName('');
+                  setNewRel('Self');
+                  setNewBirthDate('1991-04-18');
+                  setNewBirthTime('07:45');
+                  setNewPlace(DEFAULT_PLACE);
+                  setShowForm(true);
+                }
+              }}
             >
               <Plus size={16} />
               Add Family Member ({members.length}/5)
@@ -268,8 +519,11 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({ cities, user, 
           )}
         </div>
 
-        {showAddForm && (
-          <form onSubmit={handleAddMember} style={{ marginTop: 18 }}>
+        {showForm && (
+          <form onSubmit={handleSubmitForm} style={{ marginTop: 18 }}>
+            <div className="metric-label" style={{ marginBottom: 10 }}>
+              {editingId ? 'Edit family member' : 'Add family member'}
+            </div>
             <div className="form-grid">
               <div className="field-group">
                 <label className="field-label" htmlFor="input-member-name">
@@ -334,6 +588,7 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({ cities, user, 
 
               <div style={{ gridColumn: '1 / -1' }}>
                 <PlaceAutocomplete
+                  key={editingId || 'new-member'}
                   id="input-member-place"
                   label="Birth city (autocomplete)"
                   value={newPlace.place_name}
@@ -344,13 +599,9 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({ cities, user, 
 
             <div className="btn-row" style={{ marginTop: 14 }}>
               <button id="btn-submit-add-member" type="submit" className="btn-primary">
-                Save &amp; Compute Timing
+                {editingId ? 'Update & Recalculate' : 'Save & Compute Timing'}
               </button>
-              <button
-                type="button"
-                className="btn-ghost"
-                onClick={() => setShowAddForm(false)}
-              >
+              <button type="button" className="btn-ghost" onClick={resetForm}>
                 Cancel
               </button>
             </div>
@@ -363,18 +614,14 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({ cities, user, 
 
       {timing && (
         <>
-          <div style={{ marginBottom: 14, display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center' }}>
-            <strong>{timing.date_display}</strong>
-            <span className="metric-sub">· Tithi: {timing.day_panchang_summary.tithi}</span>
-            <span className="metric-sub">· Nakshatra: {timing.day_panchang_summary.nakshatra}</span>
-            <span className="metric-sub mono-num">· Rahu Kaal: {timing.day_panchang_summary.rahu_kaal}</span>
-          </div>
+          <HouseholdOverlapStrip timing={timing} />
 
           <section className="family-grid" aria-label="Family member daily cards">
             {timing.members.map((m, idx) => {
               const exp = explanations[m.member_id];
+              const isSample = String(m.member_id || '').startsWith('sample-');
               return (
-                <article key={m.member_id || idx} className="member-card">
+                <article key={m.member_id || idx} className={`member-card member-card--${m.status}`}>
                   <div className="member-card-head">
                     <div>
                       <h2 className="section-title" style={{ marginBottom: 2, fontSize: 22 }}>
@@ -385,6 +632,14 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({ cities, user, 
                       </div>
                     </div>
                     <TrafficLightBadge status={m.status} />
+                  </div>
+
+                  <div className="member-micro-ledger">
+                    <span>Tarabala #{m.tarabala.number} ({m.tarabala.name})</span>
+                    <span>·</span>
+                    <span>Moon {m.chandrabala.house_from_moon}th</span>
+                    <span>·</span>
+                    <span>Score {m.score}/10</span>
                   </div>
 
                   {m.lunar_birthday_today && (
@@ -433,15 +688,29 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({ cities, user, 
                         : `Why is today ${m.status === 'GREEN' ? 'Green' : m.status === 'RED' ? 'Red' : 'Amber'}?`}
                     </button>
 
-                    <button
-                      type="button"
-                      className="btn-ghost"
-                      style={{ minHeight: 38, padding: '6px 8px' }}
-                      aria-label={`Remove ${m.name}`}
-                      onClick={() => void handleRemoveMember(m.member_id)}
-                    >
-                      <Trash2 size={14} />
-                    </button>
+                    <div style={{ display: 'flex', gap: 4 }}>
+                      {!isSample && (
+                        <button
+                          id={`btn-edit-member-${idx}`}
+                          type="button"
+                          className="btn-ghost"
+                          style={{ minHeight: 38, padding: '6px 8px' }}
+                          aria-label={`Edit ${m.name}`}
+                          onClick={() => handleEditMember(m.member_id)}
+                        >
+                          <Pencil size={14} />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="btn-ghost"
+                        style={{ minHeight: 38, padding: '6px 8px' }}
+                        aria-label={`Remove ${m.name}`}
+                        onClick={() => void handleRemoveMember(m.member_id)}
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
                   </div>
 
                   {exp?.text && (

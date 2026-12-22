@@ -118,6 +118,7 @@ assert "pyswisseph" not in loaded, "pyswisseph loaded during NASA runtime!"
     env = dict(os.environ)
     env["EPHEMERIS_BACKEND"] = "nasa"
     env["ENVIRONMENT"] = "production"
+    env["SESSION_SECRET"] = "test-production-secret-key-at-least-32-chars-long"
     env["PYTHONPATH"] = str(ROOT_DIR)
     proc = subprocess.run(
         [sys.executable, "-c", script],

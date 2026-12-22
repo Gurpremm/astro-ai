@@ -12,6 +12,8 @@ import type {
   PanchangResponse,
   PlaceHit,
   SavedFamilyProfile,
+  UpdatePreferencesInput,
+  UserPurchase,
 } from '../types/astro';
 
 export class ApiError extends Error {
@@ -144,6 +146,25 @@ export async function saveFamilyProfile(payload: {
   });
 }
 
+export async function updateFamilyProfile(
+  profileId: string,
+  payload: {
+    name: string;
+    relationship_label: string;
+    birth_date: string;
+    birth_time: string;
+    place_name: string;
+    lat: number;
+    lon: number;
+    timezone?: string;
+  }
+): Promise<{ profile: SavedFamilyProfile }> {
+  return apiFetch(`/api/daily/profiles/${encodeURIComponent(profileId)}`, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  });
+}
+
 export async function deleteFamilyProfile(profileId: string): Promise<{ deleted: boolean }> {
   return apiFetch(`/api/daily/profiles/${encodeURIComponent(profileId)}`, {
     method: 'DELETE',
@@ -185,10 +206,46 @@ export async function fetchAuthMe(): Promise<{ authenticated: boolean; user: Aut
 export async function requestMagicLink(
   email: string,
   nextPath: string
-): Promise<{ sent: boolean; expires_in_minutes: number; dev_verify_url?: string }> {
+): Promise<{ sent: boolean; expires_in_minutes: number; dev_verify_url?: string; dev_otp_code?: string }> {
   return apiFetch('/api/auth/magic-link', {
     method: 'POST',
     body: JSON.stringify({ email, next_path: nextPath }),
+  });
+}
+
+export async function verifyMagicOtp(
+  email: string,
+  code: string,
+  nextPath: string
+): Promise<{ authenticated: boolean; next_path: string; user: AuthUser }> {
+  return apiFetch('/api/auth/verify-otp', {
+    method: 'POST',
+    body: JSON.stringify({ email, code, next_path: nextPath }),
+  });
+}
+
+export async function updateUserPreferences(
+  payload: UpdatePreferencesInput
+): Promise<{ user: AuthUser }> {
+  return apiFetch('/api/auth/preferences', {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function fetchUserPurchases(): Promise<{ purchases: UserPurchase[] }> {
+  return apiFetch('/api/auth/purchases');
+}
+
+export async function joinBillingWaitlist(payload: {
+  product_code: 'founding_annual' | 'manglik_pdf';
+  email: string;
+  billing_country: string;
+  source_route: string;
+}): Promise<{ joined: boolean; product_code: string }> {
+  return apiFetch('/api/billing/waitlist', {
+    method: 'POST',
+    body: JSON.stringify(payload),
   });
 }
 

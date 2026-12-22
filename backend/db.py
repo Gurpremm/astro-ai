@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text, create_engine
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint, create_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship, sessionmaker
 
 from backend.config import get_settings
@@ -159,10 +159,28 @@ class MagicLink(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     email: Mapped[str] = mapped_column(String(255), index=True, nullable=False)
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
+    otp_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    otp_attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
     next_path: Mapped[str] = mapped_column(String(256), default="/daily")
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class WaitlistSignup(Base):
+    __tablename__ = "waitlist_signups"
+    __table_args__ = (
+        UniqueConstraint("email", "product_code", name="uq_waitlist_email_product"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    email: Mapped[str] = mapped_column(String(255), index=True, nullable=False)
+    email_hash: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    product_code: Mapped[str] = mapped_column(String(32), nullable=False)
+    billing_country: Mapped[str] = mapped_column(String(8), default="US")
+    source_route: Mapped[str] = mapped_column(String(256), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
 
 
 class FamilyProfile(Base):

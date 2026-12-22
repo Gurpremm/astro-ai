@@ -7,7 +7,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 from timezonefinder import TimezoneFinder
 
@@ -109,6 +109,14 @@ class SaveFamilyProfileRequest(BaseModel):
     lon: float = Field(..., ge=-180.0, le=180.0)
     timezone: str | None = Field(default=None, max_length=64)
     ayanamsha: str = Field(default="lahiri", pattern="^(lahiri|kp|raman)$")
+
+    @field_validator("name", "place_name", "relationship_label")
+    @classmethod
+    def _strip_non_empty(cls, v: str, info) -> str:
+        clean = (v or "").strip()
+        if info.field_name in ("name", "place_name") and not clean:
+            raise ValueError(f"{info.field_name} cannot be blank.")
+        return clean or "Family"
 
 
 class DailyExplainRequest(BaseModel):
@@ -305,6 +313,59 @@ def api_create_saved_profile(
         display_order=existing_count,
     )
     db.add(fp)
+    db.commit()
+    db.refresh(fp)
+    return {"profile": _serialize_saved_profile(fp)}
+
+
+@router.put("/profiles/{profile_id}")
+def api_update_saved_profile(
+    profile_id: str,
+    req: SaveFamilyProfileRequest,
+    user: User = Depends(require_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    fp = (
+        db.query(FamilyProfile)
+        .filter(FamilyProfile.id == profile_id, FamilyProfile.user_id == user.id)
+        .first()
+    )
+    if not fp:
+        raise HTTPException(status_code=404, detail="Family profile not found.")
+
+    try:
+        dt_local, tz_name = resolve_birth_datetime(
+            req.birth_date, req.birth_time, req.lat, req.lon, tz_name=req.timezone
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail=f"Invalid birth date/time: {exc}")
+
+    settings = get_settings()
+    natal = extract_natal_timing_profile(
+        {
+            "name": req.name.strip(),
+            "birth_date": req.birth_date,
+            "birth_time": dt_local.strftime("%H:%M:%S"),
+            "timezone": tz_name,
+            "ayanamsha": req.ayanamsha,
+        },
+        backend=settings.ephemeris_backend,
+    )
+
+    fp.name = req.name.strip()
+    fp.relationship_label = req.relationship_label.strip()
+    fp.birth_date = req.birth_date
+    fp.birth_time = dt_local.strftime("%H:%M:%S")
+    fp.place_name = req.place_name.strip()
+    fp.lat = req.lat
+    fp.lon = req.lon
+    fp.timezone = tz_name
+    fp.ayanamsha = req.ayanamsha
+    fp.natal_moon_rashi = natal["natal_moon_rashi"]
+    fp.natal_nakshatra_index = natal["natal_nakshatra_index"]
+    fp.birth_tithi_number = natal.get("birth_tithi_number")
+    fp.birth_paksha = natal.get("birth_paksha")
+    fp.birth_lunar_month = natal.get("birth_lunar_month")
     db.commit()
     db.refresh(fp)
     return {"profile": _serialize_saved_profile(fp)}

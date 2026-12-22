@@ -17,12 +17,14 @@ export const PlaceAutocomplete: React.FC<PlaceAutocompleteProps> = ({
   placeholder = 'Type city, state, country…',
   onSelectPlace,
 }) => {
-  const [draft, setDraft] = useState<string | null>(null);
+  const [draftState, setDraftState] = useState<{ base: string; text: string } | null>(null);
   const [hits, setHits] = useState<PlaceHit[]>([]);
   const [open, setOpen] = useState(false);
 
+  const displayedValue = draftState && draftState.base === value ? draftState.text : value;
+
   const handleChange = (nextVal: string) => {
-    setDraft(nextVal);
+    setDraftState({ base: value, text: nextVal });
     if (nextVal.trim().length < 2) {
       setHits([]);
       setOpen(false);
@@ -45,7 +47,7 @@ export const PlaceAutocomplete: React.FC<PlaceAutocompleteProps> = ({
         id={id}
         type="text"
         className="text-input"
-        value={draft ?? value}
+        value={displayedValue}
         placeholder={placeholder}
         autoComplete="off"
         onChange={(e) => handleChange(e.target.value)}
@@ -64,7 +66,8 @@ export const PlaceAutocomplete: React.FC<PlaceAutocompleteProps> = ({
                 type="button"
                 className="autocomplete-item"
                 onClick={() => {
-                  setDraft(null);
+                  setDraftState(null);
+                  setHits([]);
                   setOpen(false);
                   onSelectPlace({
                     place_name: fullLabel,

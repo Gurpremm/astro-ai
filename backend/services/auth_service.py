@@ -1,17 +1,23 @@
-"""Passwordless magic-link authentication, HMAC-signed HttpOnly session cookies & unsubscribe tokens."""
+"""Passwordless magic-link + 6-digit OTP authentication, HMAC-signed HttpOnly session cookies & unsubscribe tokens."""
 
 from __future__ import annotations
 
 import hashlib
 import hmac
+import re
 import secrets
 from datetime import datetime, timedelta, timezone
 
 from fastapi import Depends, HTTPException, Request, Response
+from sqlalchemy import case, update
 from sqlalchemy.orm import Session
 
 from backend.config import get_settings
 from backend.db import MagicLink, Purchase, User, UserSession, ensure_utc, get_db
+
+OTP_MAX_ATTEMPTS = 5
+_OTP_RE = re.compile(r"^\d{6}$")
+_GENERIC_OTP_ERROR = "Invalid or expired sign-in code. Request a new code to continue."
 
 
 def _utcnow() -> datetime:
@@ -24,6 +30,10 @@ def normalize_email(email: str) -> str:
 
 def hash_token(raw_token: str) -> str:
     return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+
+
+def hash_otp(email: str, otp_code: str) -> str:
+    return make_signed_hmac(f"otp:{normalize_email(email)}:{otp_code}")
 
 
 def email_hash(email: str) -> str:
@@ -92,21 +102,34 @@ def clear_session_cookie(response: Response) -> None:
     )
 
 
-def create_magic_link(db: Session, email: str, next_path: str = "/daily") -> tuple[str, MagicLink]:
+def create_magic_link(db: Session, email: str, next_path: str = "/daily") -> tuple[str, str, MagicLink]:
+    """Create single-use magic link + zero-padded 6-digit OTP, revoking any prior unused links for the email."""
     settings = get_settings()
     norm = normalize_email(email)
+    now = _utcnow()
+
+    # Invalidate prior unused links/OTPs for this email
+    db.execute(
+        update(MagicLink)
+        .where(MagicLink.email == norm, MagicLink.used_at.is_(None))
+        .values(used_at=now)
+    )
+
     raw_token = secrets.token_urlsafe(32)
-    expires_at = _utcnow() + timedelta(minutes=settings.magic_link_ttl_minutes)
+    otp_code = f"{secrets.randbelow(1_000_000):06d}"
+    expires_at = now + timedelta(minutes=settings.magic_link_ttl_minutes)
     ml = MagicLink(
         email=norm,
         token_hash=hash_token(raw_token),
+        otp_hash=hash_otp(norm, otp_code),
+        otp_attempts=0,
         next_path=validate_next_path(next_path),
         expires_at=expires_at,
     )
     db.add(ml)
     db.commit()
     db.refresh(ml)
-    return raw_token, ml
+    return raw_token, otp_code, ml
 
 
 def upsert_user_by_email(db: Session, email: str) -> User:
@@ -120,20 +143,24 @@ def upsert_user_by_email(db: Session, email: str) -> User:
     return user
 
 
-def verify_magic_link(db: Session, raw_token: str) -> tuple[User, str, str]:
-    clean = (raw_token or "").strip()
-    if not clean:
-        raise ValueError("Missing verification token.")
-    tok_hash = hash_token(clean)
-    ml = db.query(MagicLink).filter(MagicLink.token_hash == tok_hash).first()
-    if not ml or ml.used_at is not None or ensure_utc(ml.expires_at) <= _utcnow():
-        raise ValueError("This sign-in link is invalid, expired, or has already been used.")
-
+def _complete_magic_link_auth(db: Session, ml: MagicLink) -> tuple[User, str, str]:
+    """Atomically consume a MagicLink row, link orphan purchases, and mint a signed session cookie."""
     now = _utcnow()
-    ml.used_at = now
+    result = db.execute(
+        update(MagicLink)
+        .where(
+            MagicLink.id == ml.id,
+            MagicLink.used_at.is_(None),
+            MagicLink.otp_attempts < OTP_MAX_ATTEMPTS,
+        )
+        .values(used_at=now)
+    )
+    if result.rowcount != 1:
+        db.rollback()
+        raise ValueError("This sign-in link or code is invalid, expired, or has already been used.")
+
     user = upsert_user_by_email(db, ml.email)
 
-    # Link any prior purchases matching this verified email to the user account
     orphan_purchases = (
         db.query(Purchase)
         .filter(Purchase.email == user.email, Purchase.user_id.is_(None))
@@ -160,6 +187,61 @@ def verify_magic_link(db: Session, raw_token: str) -> tuple[User, str, str]:
     db.commit()
     db.refresh(user)
     return user, signed_cookie, validate_next_path(ml.next_path)
+
+
+def verify_magic_link(db: Session, raw_token: str) -> tuple[User, str, str]:
+    clean = (raw_token or "").strip()
+    if len(clean) < 10:
+        raise ValueError("This sign-in link is invalid, expired, or has already been used.")
+    tok_hash = hash_token(clean)
+    ml = db.query(MagicLink).filter(MagicLink.token_hash == tok_hash).first()
+    if (
+        not ml
+        or ml.used_at is not None
+        or ensure_utc(ml.expires_at) <= _utcnow()
+        or ml.otp_attempts >= OTP_MAX_ATTEMPTS
+    ):
+        raise ValueError("This sign-in link is invalid, expired, or has already been used.")
+    return _complete_magic_link_auth(db, ml)
+
+
+def verify_magic_otp(db: Session, email: str, raw_code: str) -> tuple[User, str, str]:
+    norm = normalize_email(email)
+    code = re.sub(r"[\s\-]", "", str(raw_code or ""))
+    if not norm or not _OTP_RE.match(code):
+        raise ValueError(_GENERIC_OTP_ERROR)
+
+    now = _utcnow()
+    ml = (
+        db.query(MagicLink)
+        .filter(
+            MagicLink.email == norm,
+            MagicLink.used_at.is_(None),
+            MagicLink.expires_at > now,
+        )
+        .order_by(MagicLink.created_at.desc())
+        .first()
+    )
+    if not ml or not ml.otp_hash or ml.otp_attempts >= OTP_MAX_ATTEMPTS:
+        raise ValueError(_GENERIC_OTP_ERROR)
+
+    expected = hash_otp(norm, code)
+    if not hmac.compare_digest(ml.otp_hash, expected):
+        db.execute(
+            update(MagicLink)
+            .where(MagicLink.id == ml.id, MagicLink.used_at.is_(None))
+            .values(
+                otp_attempts=MagicLink.otp_attempts + 1,
+                used_at=case(
+                    (MagicLink.otp_attempts + 1 >= OTP_MAX_ATTEMPTS, now),
+                    else_=MagicLink.used_at,
+                ),
+            )
+        )
+        db.commit()
+        raise ValueError(_GENERIC_OTP_ERROR)
+
+    return _complete_magic_link_auth(db, ml)
 
 
 def revoke_session(db: Session, cookie_val: str | None) -> None:

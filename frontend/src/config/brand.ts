@@ -13,6 +13,7 @@ export interface BrandConfig {
   paypalFoundingUrl: string;
   paypalManglikUrl: string;
   ephemerisCredit: string;
+  configLoaded: boolean;
 }
 
 export const DEFAULT_BRAND_CONFIG: BrandConfig = {
@@ -29,6 +30,7 @@ export const DEFAULT_BRAND_CONFIG: BrandConfig = {
   paypalManglikUrl: '',
   ephemerisCredit:
     'Astronomical calculations use public-domain JPL DE440s ephemeris data; not affiliated with NASA.',
+  configLoaded: false,
 };
 
 export const BrandConfigContext = createContext<BrandConfig>(DEFAULT_BRAND_CONFIG);

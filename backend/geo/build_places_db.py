@@ -291,6 +291,11 @@ def build_places_database(db_path: Path = PLACES_DB_PATH, force: bool = False) -
 
     conn.execute("INSERT INTO places_fts(places_fts) VALUES('rebuild')")
     conn.commit()
+    try:
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+        conn.execute("PRAGMA journal_mode = DELETE;")
+    except sqlite3.Error:
+        pass
     conn.close()
 
     os.replace(tmp_path, db_path)

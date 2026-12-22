@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Calendar, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Share2, Sparkles, Users } from 'lucide-react';
 import { CitySelector } from '../components/CitySelector';
 import { ShareCardModal } from '../components/ShareCardModal';
+import { SolarTimeline } from '../components/SolarTimeline';
 import { trackEvent } from '../lib/analytics';
 import { fetchCityPanchang, fetchCoordsPanchang } from '../lib/api';
 import { navigateTo } from '../lib/router';
@@ -179,7 +180,9 @@ export const PanchangPage: React.FC<PanchangPageProps> = ({ cities, initialCityS
 
       {data && (
         <>
-          <section className="editorial-card" aria-label="Today's 5 Vedic Limbs">
+          <section className="editorial-card" aria-label="Today's Solar Timeline and 5 Vedic Limbs">
+            <SolarTimeline data={data} />
+
             <div className="sun-strip">
               <div className="metric-cell">
                 <span className="metric-label">Sunrise</span>

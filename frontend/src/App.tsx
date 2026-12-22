@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { AccountModal } from './components/AccountModal';
 import { AuthModal } from './components/AuthModal';
 import { BrandProvider } from './components/BrandProvider';
 import { Footer } from './components/Footer';
@@ -28,6 +29,7 @@ const AppShell: React.FC = () => {
   const [cities, setCities] = useState<FlagshipCity[]>(FALLBACK_CITIES);
   const [user, setUser] = useState<AuthUser | null>(null);
   const [authOpen, setAuthOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
 
   useEffect(() => {
     fetchCities()
@@ -97,11 +99,25 @@ const AppShell: React.FC = () => {
         pathname={pathname}
         user={user}
         onOpenAuth={() => setAuthOpen(true)}
+        onOpenAccount={() => setAccountOpen(true)}
         onLogout={handleLogout}
       />
       <main className="main-content">{renderPage()}</main>
       <Footer />
-      <AuthModal open={authOpen} nextPath={pathname || '/daily'} onClose={() => setAuthOpen(false)} />
+      <AuthModal
+        open={authOpen}
+        nextPath={pathname || '/daily'}
+        onAuthenticated={(u) => setUser(u)}
+        onClose={() => setAuthOpen(false)}
+      />
+      <AccountModal
+        open={accountOpen}
+        user={user}
+        cities={cities}
+        onUserUpdated={(u) => setUser(u)}
+        onLogout={handleLogout}
+        onClose={() => setAccountOpen(false)}
+      />
     </div>
   );
 };

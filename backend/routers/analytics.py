@@ -30,6 +30,7 @@ ALLOWED_EVENTS = (
     "manglik_match",
     "checkout_start",
     "checkout_blocked_geo",
+    "waitlist_join",
     "brief_click",
 )
 
@@ -90,6 +91,7 @@ class AnalyticsEventRequest(BaseModel):
         "manglik_match",
         "checkout_start",
         "checkout_blocked_geo",
+        "waitlist_join",
         "brief_click",
     ]
     route: str = Field(default="/", max_length=256)

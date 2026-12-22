@@ -23,9 +23,13 @@ export const BrandProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           paypalFoundingUrl: remote.paypal_founding_url,
           paypalManglikUrl: remote.paypal_manglik_url,
           ephemerisCredit: DEFAULT_BRAND_CONFIG.ephemerisCredit,
+          configLoaded: true,
         });
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (!active) return;
+        setConfig((prev) => ({ ...prev, configLoaded: false }));
+      });
     return () => {
       active = false;
     };

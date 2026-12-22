@@ -1,0 +1,409 @@
+"""Hardening regression tests: 6-digit OTP, recovery page, purchases, profile edit, waitlist, proxy IP, legacy gating, Alembic 0002 & funnel report."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, inspect
+from sqlalchemy.orm import sessionmaker
+
+from backend.config import Settings, get_settings, reset_settings_cache
+from backend.db import AnalyticsEvent, Base, MagicLink, Purchase, WaitlistSignup, get_db
+from backend.main import app
+from backend.services.auth_service import create_magic_link, hash_token, upsert_user_by_email
+from backend.services.rate_limit import SlidingWindowLimiter, get_client_ip, limiter
+
+ROOT_DIR = Path(__file__).resolve().parent.parent.parent
+
+
+@pytest.fixture
+def isolated_env(tmp_path: Path, monkeypatch):
+    db_file = tmp_path / "hardening.db"
+    db_url = f"sqlite:///{db_file}"
+    monkeypatch.setenv("ENVIRONMENT", "test")
+    monkeypatch.setenv("EPHEMERIS_BACKEND", "nasa")
+    monkeypatch.setenv("DATABASE_URL", db_url)
+    monkeypatch.setenv("SESSION_SECRET", "test-hardening-secret-key-minimum-32-bytes-ok")
+    monkeypatch.setenv("RESEND_API_KEY", "")
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "")
+    monkeypatch.setenv("RATE_LIMIT_ENABLED", "true")
+    monkeypatch.setenv("TRUST_CLOUDFLARE_HEADERS", "false")
+    reset_settings_cache()
+    limiter.reset()
+
+    test_engine = create_engine(db_url, connect_args={"check_same_thread": False}, future=True)
+    Base.metadata.create_all(bind=test_engine)
+    TestSession = sessionmaker(bind=test_engine, autoflush=False, autocommit=False, expire_on_commit=False)
+
+    def _override_get_db():
+        db = TestSession()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app.dependency_overrides[get_db] = _override_get_db
+    yield TestSession, db_file
+    app.dependency_overrides.clear()
+    test_engine.dispose()
+    reset_settings_cache()
+    limiter.reset()
+
+
+def test_otp_happy_path_replay_invalidation_and_lockout(isolated_env) -> None:
+    TestSession, _ = isolated_env
+    client = TestClient(app)
+
+    # 1. Request magic link + OTP (zero-padded 6 digits)
+    r1 = client.post("/api/auth/magic-link", json={"email": "OTPUser@Example.com", "next_path": "/daily"})
+    assert r1.status_code == 200
+    otp1 = r1.json()["dev_otp_code"]
+    assert len(otp1) == 6 and otp1.isdigit()
+
+    # 2. Requesting a new code invalidates the first one
+    r2 = client.post("/api/auth/magic-link", json={"email": "otpuser@example.com", "next_path": "/daily"})
+    assert r2.status_code == 200
+    otp2 = r2.json()["dev_otp_code"]
+
+    if otp1 != otp2:
+        bad_old = client.post(
+            "/api/auth/verify-otp",
+            json={"email": "otpuser@example.com", "code": otp1, "next_path": "/daily"},
+        )
+        assert bad_old.status_code == 400
+
+    # 3. Valid OTP logs user in with signed HttpOnly cookie
+    ok = client.post(
+        "/api/auth/verify-otp",
+        json={"email": "  OTPUSER@example.com  ", "code": otp2, "next_path": "/daily"},
+    )
+    assert ok.status_code == 200
+    assert ok.json()["authenticated"] is True
+    assert ok.json()["user"]["email"] == "otpuser@example.com"
+    assert "httponly" in ok.headers.get("set-cookie", "").lower()
+
+    # 4. Replay of same OTP MUST fail
+    replay = TestClient(app).post(
+        "/api/auth/verify-otp",
+        json={"email": "otpuser@example.com", "code": otp2, "next_path": "/daily"},
+    )
+    assert replay.status_code == 400
+
+    # 5. Brute-force 5 wrong attempts locks out the link AND prevents link token redemption
+    brute_client = TestClient(app)
+    r3 = brute_client.post("/api/auth/magic-link", json={"email": "lock@example.com", "next_path": "/daily"})
+    assert r3.status_code == 200
+    valid_code = r3.json()["dev_otp_code"]
+    wrong_code = "000000" if valid_code != "000000" else "999999"
+    valid_url = r3.json()["dev_verify_url"]
+    valid_token = valid_url.split("token=")[1]
+
+    for _ in range(5):
+        miss = brute_client.post(
+            "/api/auth/verify-otp",
+            json={"email": "lock@example.com", "code": wrong_code, "next_path": "/daily"},
+        )
+        assert miss.status_code == 400
+
+    # Even the RIGHT code AND link token are dead after 5 misses
+    after_code = brute_client.post(
+        "/api/auth/verify-otp",
+        json={"email": "lock@example.com", "code": valid_code, "next_path": "/daily"},
+    )
+    assert after_code.status_code == 400
+    after_link = brute_client.get(f"/api/auth/verify?token={valid_token}&format=json")
+    assert after_link.status_code == 400
+
+    # Verify DB recorded used_at
+    with TestSession() as db:
+        ml = db.query(MagicLink).filter(MagicLink.email == "lock@example.com").order_by(MagicLink.created_at.desc()).first()
+        assert ml is not None
+        assert ml.otp_attempts >= 5
+        assert ml.used_at is not None
+
+
+def test_verify_recovery_html_and_headers_and_resend_failure(isolated_env, monkeypatch) -> None:
+    TestSession, _ = isolated_env
+    client = TestClient(app)
+
+    # Truncated token with Accept: text/html returns styled HTTP 400 recovery HTML (no raw token echoed)
+    bad_html = client.get(
+        "/api/auth/verify?token=shorttok123",
+        headers={"Accept": "text/html,application/xhtml+xml"},
+    )
+    assert bad_html.status_code == 400
+    assert "text/html" in bad_html.headers.get("content-type", "")
+    assert bad_html.headers.get("cache-control") == "no-store"
+    assert bad_html.headers.get("referrer-policy") == "no-referrer"
+    assert "shorttok123" not in bad_html.text
+    assert "6-digit code" in bad_html.text
+
+    # JSON client gets JSON 400
+    bad_json = client.get("/api/auth/verify?token=shorttok123&format=json")
+    assert bad_json.status_code == 400
+    assert "application/json" in bad_json.headers.get("content-type", "")
+
+    # Resend HTTP failure returns 503 and revokes the created MagicLink
+    def _boom(*args, **kwargs):
+        raise httpx.ConnectTimeout("simulated timeout")
+
+    monkeypatch.setattr("backend.routers.auth.send_magic_link_email", _boom)
+    fail_resp = client.post("/api/auth/magic-link", json={"email": "down@example.com", "next_path": "/daily"})
+    assert fail_resp.status_code == 503
+    with TestSession() as db:
+        ml = db.query(MagicLink).filter(MagicLink.email == "down@example.com").first()
+        assert ml is not None
+        assert ml.used_at is not None
+
+
+def test_user_purchases_endpoint_hides_sensitive_columns(isolated_env) -> None:
+    TestSession, _ = isolated_env
+    client = TestClient(app)
+    r = client.post("/api/auth/magic-link", json={"email": "buyer@example.com", "next_path": "/daily"})
+    otp = r.json()["dev_otp_code"]
+    assert client.post("/api/auth/verify-otp", json={"email": "buyer@example.com", "code": otp}).status_code == 200
+
+    with TestSession() as db:
+        user = upsert_user_by_email(db, "buyer@example.com")
+        from datetime import datetime, timezone
+
+        p = Purchase(
+            user_id=user.id,
+            email=user.email,
+            product_code="manglik_pdf",
+            amount_cents=1900,
+            currency="usd",
+            billing_country="US",
+            status="paid",
+            stripe_session_id="cs_secret_123",
+            terms_accepted_at=datetime.now(timezone.utc),
+            payload_json='{"secret":"data"}',
+            download_token_hash=hash_token("raw-secret-tok"),
+        )
+        db.add(p)
+        db.commit()
+
+    resp = client.get("/api/auth/purchases")
+    assert resp.status_code == 200
+    items = resp.json()["purchases"]
+    assert len(items) == 1
+    assert items[0]["pdf_download_url"].startswith("/api/manglik/report/")
+    # Ensure sensitive internals are NOT leaked
+    assert "download_token_hash" not in items[0]
+    assert "stripe_session_id" not in items[0]
+    assert "payload_json" not in items[0]
+
+
+def test_family_profile_edit_validation_and_cors_put(isolated_env) -> None:
+    client_a = TestClient(app)
+    r_a = client_a.post("/api/auth/magic-link", json={"email": "edita@example.com"})
+    client_a.post("/api/auth/verify-otp", json={"email": "edita@example.com", "code": r_a.json()["dev_otp_code"]})
+
+    client_b = TestClient(app)
+    r_b = client_b.post("/api/auth/magic-link", json={"email": "editb@example.com"})
+    client_b.post("/api/auth/verify-otp", json={"email": "editb@example.com", "code": r_b.json()["dev_otp_code"]})
+
+    # CORS preflight allows PUT
+    preflight = client_a.options(
+        "/api/daily/profiles/123",
+        headers={"Origin": "http://localhost:5173", "Access-Control-Request-Method": "PUT"},
+    )
+    assert "PUT" in preflight.headers.get("access-control-allow-methods", "")
+
+    # Whitespace-only name rejected with 422
+    bad_blank = client_a.post(
+        "/api/daily/profiles",
+        json={
+            "name": "   ",
+            "relationship_label": "Self",
+            "birth_date": "1991-04-18",
+            "birth_time": "07:45",
+            "place_name": "Sunnyvale, CA",
+            "lat": 37.3688,
+            "lon": -122.0363,
+        },
+    )
+    assert bad_blank.status_code == 422
+
+    # Create profile for A
+    created = client_a.post(
+        "/api/daily/profiles",
+        json={
+            "name": "Aarav",
+            "relationship_label": "Self",
+            "birth_date": "1991-04-18",
+            "birth_time": "07:45",
+            "place_name": "Sunnyvale, CA",
+            "lat": 37.3688,
+            "lon": -122.0363,
+            "timezone": "America/Los_Angeles",
+        },
+    )
+    assert created.status_code == 200
+    pid = created.json()["profile"]["id"]
+    old_rashi = created.json()["profile"]["natal_moon_rashi"]
+
+    # B cannot edit A's profile (404)
+    hijack = client_b.put(
+        f"/api/daily/profiles/{pid}",
+        json={
+            "name": "Hijacked",
+            "relationship_label": "Self",
+            "birth_date": "1991-04-25",
+            "birth_time": "10:00",
+            "place_name": "Sunnyvale, CA",
+            "lat": 37.3688,
+            "lon": -122.0363,
+            "timezone": "America/Los_Angeles",
+        },
+    )
+    assert hijack.status_code == 404
+
+    # A edits birth date -> Moon Rashi recomputes
+    updated = client_a.put(
+        f"/api/daily/profiles/{pid}",
+        json={
+            "name": "Aarav Updated",
+            "relationship_label": "Self",
+            "birth_date": "1991-04-25",
+            "birth_time": "10:00",
+            "place_name": "Sunnyvale, CA",
+            "lat": 37.3688,
+            "lon": -122.0363,
+            "timezone": "America/Los_Angeles",
+        },
+    )
+    assert updated.status_code == 200
+    assert updated.json()["profile"]["name"] == "Aarav Updated"
+    assert updated.json()["profile"]["natal_moon_rashi"] != old_rashi
+
+
+def test_waitlist_idempotent_upsert_and_zero_pii_analytics(isolated_env) -> None:
+    TestSession, _ = isolated_env
+    client = TestClient(app)
+
+    r1 = client.post(
+        "/api/billing/waitlist",
+        json={
+            "product_code": "founding_annual",
+            "email": "Early@Example.com",
+            "billing_country": "US",
+            "source_route": "/daily",
+        },
+    )
+    assert r1.status_code == 200 and r1.json()["joined"] is True
+
+    # Duplicate submit updates cleanly without 500
+    r2 = client.post(
+        "/api/billing/waitlist",
+        json={
+            "product_code": "founding_annual",
+            "email": "early@example.com",
+            "billing_country": "CA",
+            "source_route": "/daily",
+        },
+    )
+    assert r2.status_code == 200
+
+    # Same email can also join manglik_pdf waitlist independently
+    r3 = client.post(
+        "/api/billing/waitlist",
+        json={
+            "product_code": "manglik_pdf",
+            "email": "early@example.com",
+            "billing_country": "CA",
+            "source_route": "/manglik",
+        },
+    )
+    assert r3.status_code == 200
+
+    with TestSession() as db:
+        assert db.query(WaitlistSignup).count() == 2
+        ev = db.query(AnalyticsEvent).filter(AnalyticsEvent.event_name == "waitlist_join").first()
+        assert ev is not None
+        assert "early@example.com" not in ev.meta_json
+
+
+def test_rate_limiter_cf_header_trust_and_ip_validation(monkeypatch) -> None:
+    class _Req:
+        def __init__(self, headers: dict[str, str], host: str = "10.0.0.5"):
+            self.headers = headers
+            self.client = type("C", (), {"host": host})()
+
+    monkeypatch.setenv("TRUST_CLOUDFLARE_HEADERS", "false")
+    reset_settings_cache()
+    assert get_client_ip(_Req({"CF-Connecting-IP": "1.2.3.4"})) == "10.0.0.5"
+    assert get_client_ip(_Req({"X-Forwarded-For": "not-an-ip"})) == "10.0.0.5"
+
+    monkeypatch.setenv("TRUST_CLOUDFLARE_HEADERS", "true")
+    reset_settings_cache()
+    assert get_client_ip(_Req({"CF-Connecting-IP": "198.51.100.12"})) == "198.51.100.12"
+    assert get_client_ip(_Req({"CF-Connecting-IP": "spoofed-junk"})) == "10.0.0.5"
+    reset_settings_cache()
+
+    # Window-aware pruning keeps long-window keys intact
+    lim = SlidingWindowLimiter()
+    ok, _ = lim.check("daily_explain", "203.0.113.1", max_requests=1, window_seconds=86400)
+    assert ok
+    allowed_again, _ = lim.check("daily_explain", "203.0.113.1", max_requests=1, window_seconds=86400)
+    assert not allowed_again
+
+
+def test_production_secret_guard_and_legacy_router_disabled(monkeypatch) -> None:
+    with pytest.raises(ValueError, match="SESSION_SECRET"):
+        Settings(environment="production", ephemeris_backend="nasa", session_secret="dev-only-short")
+
+    # Request-level gating hides legacy endpoints with 404 when disabled
+    monkeypatch.setenv("ENABLE_LEGACY_PATRIKA_API", "false")
+    reset_settings_cache()
+    client = TestClient(app)
+    assert client.get("/api/profiles").status_code == 404
+    reset_settings_cache()
+
+
+def test_alembic_0001_0002_roundtrip_and_funnel_report(isolated_env) -> None:
+    _, db_file = isolated_env
+    fresh_db = db_file.parent / "alembic_roundtrip.db"
+    env = dict(os.environ)
+    env["DATABASE_URL"] = f"sqlite:///{fresh_db}"
+    env["SESSION_SECRET"] = "test-alembic-roundtrip-secret-key-32-chars"
+
+    alembic_bin = str(Path(sys.executable).parent / "alembic")
+    for args in (["upgrade", "head"], ["downgrade", "0001_initial_schema"], ["upgrade", "head"]):
+        proc = subprocess.run(
+            [alembic_bin, "-c", "backend/alembic.ini", *args],
+            cwd=str(ROOT_DIR),
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode == 0, f"alembic {args} failed:\n{proc.stderr}\n{proc.stdout}"
+
+    eng = create_engine(f"sqlite:///{fresh_db}", future=True)
+    insp = inspect(eng)
+    assert "waitlist_signups" in insp.get_table_names()
+    cols = {c["name"] for c in insp.get_columns("magic_links")}
+    assert "otp_hash" in cols and "otp_attempts" in cols
+    eng.dispose()
+
+    # Funnel report runs cleanly & emits zero PII
+    rep = subprocess.run(
+        [sys.executable, "scripts/funnel_report.py", "--json", "--days", "30"],
+        cwd=str(ROOT_DIR),
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert rep.returncode == 0, f"funnel_report failed:\n{rep.stderr}"
+    parsed = json.loads(rep.stdout)
+    assert "totals" in parsed and "events_window" in parsed
+    assert "@" not in rep.stdout

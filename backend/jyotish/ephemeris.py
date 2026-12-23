@@ -162,3 +162,21 @@ def compute_day_sun_events(
     from . import ephemeris_nasa
 
     return ephemeris_nasa.compute_day_sun_events(date_str, lat, lon, tz_name)
+
+
+def compute_year_sun_events_map(
+    year: int,
+    lat: float,
+    lon: float,
+    tz_name: str,
+    *,
+    backend: str | None = None,
+) -> dict[str, tuple[float, float, float]]:
+    """Compute vectorized annual {YYYY-MM-DD: (sunrise_jd, sunset_jd, next_sunrise_jd)} map."""
+    selected = get_ephemeris_backend(backend)
+    if selected == "swisseph":
+        return {}
+
+    from . import ephemeris_nasa
+
+    return ephemeris_nasa.compute_year_sun_events_map(year, lat, lon, tz_name)

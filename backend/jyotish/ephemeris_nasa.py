@@ -7,10 +7,11 @@ via `skyfield` + `jplephem`. Covers 1849-12-25 through 2150-01-21 with the bundl
 
 from __future__ import annotations
 
+import bisect
 import math
 import os
 import threading
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Sequence
 from zoneinfo import ZoneInfo
@@ -413,18 +414,27 @@ def compute_sun_moon_longitudes_batch(
     sun_trop = np.atleast_1d(earth_at.observe(sun).apparent().frame_latlon(framelib.ecliptic_frame)[1].degrees)
     moon_trop = np.atleast_1d(earth_at.observe(moon).apparent().frame_latlon(framelib.ecliptic_frame)[1].degrees)
 
-    out: list[tuple[float, float]] = []
     if mode_key == "tropical":
-        for i in range(len(jd_arr)):
-            out.append((norm_deg(float(sun_trop[i])), norm_deg(float(moon_trop[i]))))
-        return out
+        return [
+            (norm_deg(float(s)), norm_deg(float(m)))
+            for s, m in zip(sun_trop, moon_trop)
+        ]
 
-    for i in range(len(jd_arr)):
-        ti = t_vec[i]
-        _, _, _, dpsi_i, _ = nutationlib.earth_tilt(ti)
-        ay_eff = _ayanamsha_mean_deg(ti, mode_key) + float(dpsi_i) / 3600.0
-        out.append((norm_deg(float(sun_trop[i]) - ay_eff), norm_deg(float(moon_trop[i]) - ay_eff)))
-    return out
+    base = AYANAMSHA_BASELINES_J2000_TT[mode_key] or 0.0
+    tt_arr = np.atleast_1d(t_vec.tt)
+    t_cent = (tt_arr - _J2000_JD) / 36525.0
+    prec_deg = (
+        5028.796195 * t_cent
+        + 1.1054348 * t_cent**2
+        + 0.00007964 * t_cent**3
+        - 0.000023857 * t_cent**4
+        - 0.0000000383 * t_cent**5
+    ) / 3600.0
+    dpsi_arcsec = np.atleast_1d(nutationlib.earth_tilt(t_vec)[3])
+    ay_eff = base + prec_deg + dpsi_arcsec / 3600.0
+    sun_sid = np.mod(sun_trop - ay_eff, 360.0)
+    moon_sid = np.mod(moon_trop - ay_eff, 360.0)
+    return [(float(s), float(m)) for s, m in zip(sun_sid, moon_sid)]
 
 
 def compute_sun_moon_longitudes(jd_ut: float, ayanamsha: str = "lahiri") -> tuple[float, float]:
@@ -432,12 +442,42 @@ def compute_sun_moon_longitudes(jd_ut: float, ayanamsha: str = "lahiri") -> tupl
     return compute_sun_moon_longitudes_batch([jd_ut], ayanamsha=ayanamsha)[0]
 
 
+def compute_year_sun_events_map(
+    year: int, lat: float, lon: float, tz_name: str
+) -> dict[str, tuple[float, float, float]]:
+    """Vectorized annual sunrise/sunset/next_sunrise lookup map keyed by YYYY-MM-DD in tz_name."""
+    ts, earth, _, sun, _, jd_min, jd_max = _get_engine()
+    tz = ZoneInfo(tz_name)
+    dt_start = datetime(year - 1, 11, 15, 0, 0, 0, tzinfo=timezone.utc)
+    dt_end = datetime(year + 1, 2, 15, 0, 0, 0, tzinfo=timezone.utc)
+    jd_start = max(jd_min, _datetime_to_jd_ut(dt_start))
+    jd_end = min(jd_max, _datetime_to_jd_ut(dt_end))
+    if jd_end <= jd_start:
+        return {}
+
+    obs = earth + wgs84.latlon(lat, lon)
+    horizon = -50.0 / 60.0
+    t_rises, y_rises = almanac.find_risings(obs, sun, ts.ut1_jd(jd_start), ts.ut1_jd(jd_end), horizon_degrees=horizon)
+    t_sets, y_sets = almanac.find_settings(obs, sun, ts.ut1_jd(jd_start), ts.ut1_jd(jd_end), horizon_degrees=horizon)
+
+    rise_jds = sorted(float(tr.ut1) for tr, yr in zip(t_rises, y_rises) if yr)
+    set_jds = sorted(float(ts_e.ut1) for ts_e, ys_e in zip(t_sets, y_sets) if ys_e)
+
+    out: dict[str, tuple[float, float, float]] = {}
+    for idx in range(len(rise_jds) - 1):
+        r_jd = rise_jds[idx]
+        next_r_jd = rise_jds[idx + 1]
+        s_idx = bisect.bisect_right(set_jds, r_jd)
+        s_jd = set_jds[s_idx] if s_idx < len(set_jds) and set_jds[s_idx] < next_r_jd else (r_jd + 0.5)
+        d_local = (_J2000_UTC + timedelta(seconds=round((r_jd - _J2000_JD) * 86400.0))).astimezone(tz).date()
+        out.setdefault(d_local.isoformat(), (r_jd, s_jd, next_r_jd))
+    return out
+
+
 def compute_day_sun_events(
     date_str: str, lat: float, lon: float, tz_name: str
 ) -> tuple[float, float, float]:
     """Compute (sunrise_jd, sunset_jd, next_sunrise_jd) for YYYY-MM-DD anchored at local noon."""
-    from datetime import timedelta
-
     ts, earth, _, sun, _, jd_min, jd_max = _get_engine()
     tz = ZoneInfo(tz_name)
     target_date = datetime.strptime(date_str.strip(), "%Y-%m-%d").date()

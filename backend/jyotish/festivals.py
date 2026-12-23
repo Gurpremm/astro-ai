@@ -11,6 +11,7 @@ from .constants import norm_deg
 from .ephemeris import (
     compute_day_sun_events,
     compute_sun_moon_longitudes_batch,
+    compute_year_sun_events_map,
     datetime_to_jd_ut,
     get_ephemeris_backend,
     jd_ut_to_datetime,
@@ -100,6 +101,28 @@ def _solve_targets_batch(
             else:
                 state[idx][1] = mid
     return [0.5 * (item[0] + item[1]) for item in state]
+
+
+@lru_cache(maxsize=64)
+def _year_sun_events_map(
+    year: int, lat_r: float, lon_r: float, tz_name: str, backend: str
+) -> dict[str, tuple[float, float, float]]:
+    return compute_year_sun_events_map(year, lat_r, lon_r, tz_name, backend=backend)
+
+
+def _lookup_sun_events(
+    d_iso: str,
+    lat_r: float,
+    lon_r: float,
+    tz_name: str,
+    backend: str,
+    sun_map: dict[str, tuple[float, float, float]] | None = None,
+) -> tuple[float, float, float]:
+    if sun_map:
+        hit = sun_map.get(d_iso)
+        if hit is not None:
+            return hit
+    return _sun_events_cached(d_iso, lat_r, lon_r, tz_name, backend)
 
 
 @lru_cache(maxsize=4096)
@@ -299,6 +322,7 @@ def _pick_tithi_date_local(
     tz: ZoneInfo,
     tz_name: str,
     backend: str,
+    sun_map: dict[str, tuple[float, float, float]] | None = None,
 ) -> tuple[date, dict[str, Any]]:
     t_start = ev["t_start"]
     t_end = ev["t_end"]
@@ -307,7 +331,7 @@ def _pick_tithi_date_local(
     d_start = jd_ut_to_datetime(t_start).astimezone(tz).date()
     d_end = jd_ut_to_datetime(t_end).astimezone(tz).date()
     candidates = sorted({d_start - timedelta(days=1), d_start, d_end, d_end + timedelta(days=1)})
-    events = {d: _sun_events_cached(d.isoformat(), lat_r, lon_r, tz_name, backend) for d in candidates}
+    events = {d: _lookup_sun_events(d.isoformat(), lat_r, lon_r, tz_name, backend, sun_map) for d in candidates}
 
     if rule == "sunrise":
         sr_hits = [d for d in candidates if t_start <= events[d][0] < t_end]
@@ -379,7 +403,7 @@ def _pick_tithi_date_local(
         vaishnava_d = aru_hits[-1] if aru_hits else smartha_d
 
     parana_d = vaishnava_d + timedelta(days=1)
-    p_sr, p_ss, _ = _sun_events_cached(parana_d.isoformat(), lat_r, lon_r, tz_name, backend)
+    p_sr, p_ss, _ = _lookup_sun_events(parana_d.isoformat(), lat_r, lon_r, tz_name, backend, sun_map)
     dwadashi_end = ev.get("dwadashi_end") or (t_end + 1.0)
     hari_vasara_end = t_end + 0.25 * (dwadashi_end - t_end)
     parana_start = max(p_sr, hari_vasara_end)
@@ -401,12 +425,13 @@ def _pick_tithi_date_local(
 def _compute_location_dates(year: int, lat_r: float, lon_r: float, tz_name: str, backend: str) -> list[dict[str, Any]]:
     tz = ZoneInfo(tz_name)
     astro = _cached_year_astronomical_events(year, backend)
+    sun_map = _year_sun_events_map(year, lat_r, lon_r, tz_name, backend)
     results: list[dict[str, Any]] = []
 
     sank_jd = astro["sankranti_jd"]
     if sank_jd is not None:
         sank_local = jd_ut_to_datetime(sank_jd).astimezone(tz)
-        _, sank_ss, _ = _sun_events_cached(sank_local.date().isoformat(), lat_r, lon_r, tz_name, backend)
+        _, sank_ss, _ = _lookup_sun_events(sank_local.date().isoformat(), lat_r, lon_r, tz_name, backend, sun_map)
         sank_date = sank_local.date() if sank_jd <= sank_ss else (sank_local.date() + timedelta(days=1))
         if sank_date.year == year:
             results.append({
@@ -426,7 +451,7 @@ def _compute_location_dates(year: int, lat_r: float, lon_r: float, tz_name: str,
             })
 
     for ev in astro["items"]:
-        obs_date, extra = _pick_tithi_date_local(ev, lat_r, lon_r, tz, tz_name, backend)
+        obs_date, extra = _pick_tithi_date_local(ev, lat_r, lon_r, tz, tz_name, backend, sun_map)
         results.append({
             "cycle_uid": ev["cycle_uid"],
             "slug": ev["slug"],

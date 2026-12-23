@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import copy
 from datetime import datetime
+from functools import lru_cache
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -54,6 +56,56 @@ async def api_search_places(
     return {"query": q, "results": results}
 
 
+@lru_cache(maxsize=256)
+def _cached_compute_day_panchang(
+    date_str: str,
+    lat_r: float,
+    lon_r: float,
+    tz_name: str,
+    city_label: str,
+    ayanamsha: str,
+    backend: str,
+) -> dict[str, Any]:
+    return compute_day_panchang(
+        date_str=date_str,
+        lat=lat_r,
+        lon=lon_r,
+        tz_name=tz_name,
+        city_label=city_label,
+        ayanamsha=ayanamsha,
+        backend=backend,
+        include_upcoming_festivals=True,
+    )
+
+
+@lru_cache(maxsize=64)
+def _cached_render_card_png(
+    city_slug: str,
+    target_date: str,
+    brand_name: str,
+    domain: str,
+    backend: str,
+) -> bytes:
+    city_obj = get_city_by_slug(city_slug)
+    if not city_obj:
+        raise ValueError(f"Unknown city slug: {city_slug}")
+    panchang = _cached_compute_day_panchang(
+        target_date,
+        round(city_obj["lat"], 3),
+        round(city_obj["lon"], 3),
+        city_obj["timezone"],
+        city_obj["name"],
+        "lahiri",
+        backend,
+    )
+    return render_panchang_card_png(
+        panchang=panchang,
+        brand_name=brand_name,
+        domain=domain,
+        city_slug=city_obj["slug"],
+    )
+
+
 # Declared BEFORE /panchang/{city} so 'by-coords' never gets captured as a city slug
 @router.get("/panchang/by-coords")
 def api_panchang_by_coords(
@@ -71,21 +123,23 @@ def api_panchang_by_coords(
         raise HTTPException(status_code=422, detail="Invalid IANA timezone identifier.")
     target_date = _validate_date_or_today(date, tz_name)
     settings = get_settings()
-    return compute_day_panchang(
-        date_str=target_date,
-        lat=lat,
-        lon=lon,
-        tz_name=tz_name,
-        city_label=city_label.strip(),
-        ayanamsha=ayanamsha,
-        backend=settings.ephemeris_backend,
-        include_upcoming_festivals=True,
+    return copy.deepcopy(
+        _cached_compute_day_panchang(
+            target_date,
+            round(lat, 3),
+            round(lon, 3),
+            tz_name,
+            city_label.strip(),
+            ayanamsha,
+            settings.ephemeris_backend,
+        )
     )
 
 
 @router.get("/panchang/{city}")
 def api_city_panchang(
     city: str,
+    response: Response,
     date: str | None = Query(default=None),
     ayanamsha: str = Query(default="lahiri", pattern="^(lahiri|kp|raman)$"),
 ) -> dict[str, Any]:
@@ -94,17 +148,19 @@ def api_city_panchang(
         raise HTTPException(status_code=404, detail=f"Unknown city slug: {city}")
     target_date = _validate_date_or_today(date, city_obj["timezone"])
     settings = get_settings()
-    data = compute_day_panchang(
-        date_str=target_date,
-        lat=city_obj["lat"],
-        lon=city_obj["lon"],
-        tz_name=city_obj["timezone"],
-        city_label=city_obj["name"],
-        ayanamsha=ayanamsha,
-        backend=settings.ephemeris_backend,
-        include_upcoming_festivals=True,
+    data = copy.deepcopy(
+        _cached_compute_day_panchang(
+            target_date,
+            round(city_obj["lat"], 3),
+            round(city_obj["lon"], 3),
+            city_obj["timezone"],
+            city_obj["name"],
+            ayanamsha,
+            settings.ephemeris_backend,
+        )
     )
     data["city"] = city_obj
+    response.headers["Cache-Control"] = "public, max-age=300"
     return data
 
 
@@ -118,20 +174,12 @@ def api_city_panchang_card_png(
         raise HTTPException(status_code=404, detail=f"Unknown city slug: {city}")
     target_date = _validate_date_or_today(date, city_obj["timezone"])
     settings = get_settings()
-    panchang = compute_day_panchang(
-        date_str=target_date,
-        lat=city_obj["lat"],
-        lon=city_obj["lon"],
-        tz_name=city_obj["timezone"],
-        city_label=city_obj["name"],
-        backend=settings.ephemeris_backend,
-        include_upcoming_festivals=True,
-    )
-    png_bytes = render_panchang_card_png(
-        panchang=panchang,
-        brand_name=settings.brand_name,
-        domain=settings.domain,
-        city_slug=city_obj["slug"],
+    png_bytes = _cached_render_card_png(
+        city_obj["slug"],
+        target_date,
+        settings.brand_name,
+        settings.domain,
+        settings.ephemeris_backend,
     )
     return Response(
         content=png_bytes,

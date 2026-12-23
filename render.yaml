@@ -13,13 +13,13 @@ envVarGroups:
       - key: EPHEMERIS_BACKEND
         value: nasa
       - key: BRAND_NAME
-        value: VedicTimeDemo
+        sync: false
       - key: DOMAIN
-        value: demo.example.com
+        sync: false
       - key: APP_BASE_URL
-        value: https://demo.example.com
+        sync: false
       - key: SUPPORT_EMAIL
-        value: support@demo.example.com
+        sync: false
       - key: SESSION_SECRET
         sync: false
       - key: RESEND_API_KEY
@@ -44,11 +44,15 @@ services:
       if [ ! -f backend/data/places.db ]; then
         python -m backend.geo.build_places_db
       fi
-      cd frontend && npm ci && npm run build && cd ..
+      cd frontend && npm ci && VITE_BRAND_NAME="${BRAND_NAME:-VedicTimeDemo}" VITE_DOMAIN="${DOMAIN:-demo.example.com}" VITE_SUPPORT_EMAIL="${SUPPORT_EMAIL:-support@demo.example.com}" VITE_MANGLIK_PRICE_USD="${MANGLIK_PRICE_USD:-19}" VITE_DAILY_FOUNDING_PRICE_USD="${DAILY_FOUNDING_PRICE_USD:-19}" VITE_DAILY_RENEWAL_PRICE_USD="${DAILY_RENEWAL_PRICE_USD:-29}" npm run build && cd ..
     preDeployCommand: alembic -c backend/alembic.ini upgrade head
     startCommand: uvicorn backend.main:app --host 0.0.0.0 --port $PORT
     envVars:
       - fromGroup: vedic-shared-config
+      - key: PYTHON_VERSION
+        value: "3.13.3"
+      - key: NODE_VERSION
+        value: "22.16.0"
       - key: MANGLIK_PRICE_USD
         value: "19"
       - key: DAILY_FOUNDING_PRICE_USD
@@ -92,6 +96,8 @@ services:
     startCommand: python -m backend.jobs.send_daily_briefs
     envVars:
       - fromGroup: vedic-shared-config
+      - key: PYTHON_VERSION
+        value: "3.13.3"
       - key: DATABASE_URL
         fromDatabase:
           name: vedic-timing-db

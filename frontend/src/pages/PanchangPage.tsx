@@ -95,23 +95,39 @@ export const PanchangPage: React.FC<PanchangPageProps> = ({ cities, initialCityS
   return (
     <div className="page-container">
       <div className="page-header">
-        <div className="eyebrow-row">
-          <span>Local Sunrise Calculation</span>
-          <span>·</span>
-          <span>Zero Ads</span>
-          {data?.tz_abbr && (
-            <>
+        <div className="page-header-row">
+          <div className="page-header-main">
+            <div className="eyebrow-row">
+              <span>Local Sunrise Calculation</span>
               <span>·</span>
-              <span className="mono-num">{data.tz_abbr}</span>
-            </>
-          )}
+              <span>Zero Ads</span>
+              {data?.tz_abbr && (
+                <>
+                  <span>·</span>
+                  <span className="mono-num">{data.tz_abbr}</span>
+                </>
+              )}
+            </div>
+            <h1 className="hero-h1">
+              {activeDisplayCity} Panchang — {data?.date_display || dateStr || 'Today'}
+            </h1>
+            <p className="hero-subtitle">
+              Exact Vedic Tithi, Nakshatra end times, and auspicious/avoid clock windows anchored to local sunrise.
+            </p>
+          </div>
+          <div className="page-header-actions">
+            <button
+              id="btn-share-whatsapp"
+              type="button"
+              className="btn-whatsapp"
+              disabled={!data}
+              onClick={() => setShareOpen(true)}
+            >
+              <Share2 size={16} />
+              Share on WhatsApp
+            </button>
+          </div>
         </div>
-        <h1 className="hero-h1">
-          {activeDisplayCity} Panchang — {data?.date_display || dateStr || 'Today'}
-        </h1>
-        <p className="hero-subtitle">
-          Exact Vedic Tithi, Nakshatra end times, and auspicious/avoid clock windows anchored to local sunrise.
-        </p>
       </div>
 
       <div className="controls-bar">
@@ -339,18 +355,9 @@ export const PanchangPage: React.FC<PanchangPageProps> = ({ cities, initialCityS
             </div>
           </section>
 
-          <section className="editorial-card editorial-card--subtle" aria-label="Share card and family timing actions">
+          <section className="editorial-card editorial-card--subtle" aria-label="Family timing and planetary horas actions">
             <div className="btn-row" style={{ justifyContent: 'space-between' }}>
               <div className="btn-row">
-                <button
-                  id="btn-share-whatsapp"
-                  type="button"
-                  className="btn-whatsapp"
-                  onClick={() => setShareOpen(true)}
-                >
-                  <Share2 size={17} />
-                  Share Today&apos;s Card on WhatsApp
-                </button>
                 <a
                   id="cta-open-daily"
                   href="/daily"

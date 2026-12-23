@@ -162,6 +162,23 @@
   box-shadow: 0 3px 0 -2px var(--bg-canvas), 0 4px 0 -2px var(--border-hairline);
 }
 
+.page-header-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.page-header-main {
+  flex: 1 1 360px;
+  min-width: 0;
+}
+
+.page-header-actions {
+  flex-shrink: 0;
+}
+
 .eyebrow-row {
   display: flex;
   flex-wrap: wrap;
@@ -1271,6 +1288,11 @@
 
   .date-stepper {
     justify-content: space-between;
+  }
+
+  .page-header-actions,
+  .page-header-actions .btn-whatsapp {
+    width: 100%;
   }
 
   .btn-row .btn-primary,

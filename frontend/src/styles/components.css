@@ -299,6 +299,20 @@
   margin-bottom: 18px;
 }
 
+.panchang-content {
+  transition: opacity 0.14s ease;
+}
+
+.panchang-content.is-updating {
+  opacity: 0.58;
+  pointer-events: none;
+}
+
+.updating-indicator {
+  color: var(--accent-vermilion);
+  font-weight: 600;
+}
+
 .editorial-card--subtle {
   background: var(--bg-subtle);
 }

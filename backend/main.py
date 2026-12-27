@@ -5,6 +5,8 @@ from __future__ import annotations
 import html
 import json
 import re
+import threading
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
@@ -34,7 +36,20 @@ from backend.routers import (  # noqa: E402
 init_db()
 _settings = get_settings()
 
-app = FastAPI(title=f"{_settings.brand_name} API", version="2.0.0")
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    settings = get_settings()
+    if settings.environment != "test":
+        threading.Thread(
+            target=panchang.warm_flagship_cities_cache,
+            name="panchang-warmup",
+            daemon=True,
+        ).start()
+    yield
+
+
+app = FastAPI(title=f"{_settings.brand_name} API", version="2.0.0", lifespan=_lifespan)
 
 app.add_middleware(
     CORSMiddleware,

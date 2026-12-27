@@ -78,6 +78,28 @@ def _cached_compute_day_panchang(
     )
 
 
+def warm_flagship_cities_cache() -> None:
+    """Pre-warm today's Panchang cache for all flagship metros in the background."""
+    try:
+        settings = get_settings()
+        for city_obj in list_flagship_cities():
+            try:
+                target_date = datetime.now(ZoneInfo(city_obj["timezone"])).date().isoformat()
+                _cached_compute_day_panchang(
+                    target_date,
+                    round(city_obj["lat"], 3),
+                    round(city_obj["lon"], 3),
+                    city_obj["timezone"],
+                    city_obj["name"],
+                    "lahiri",
+                    settings.ephemeris_backend,
+                )
+            except Exception:
+                continue
+    except Exception:
+        return
+
+
 @lru_cache(maxsize=64)
 def _cached_render_card_png(
     city_slug: str,

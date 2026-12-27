@@ -13,6 +13,18 @@ interface PanchangPageProps {
   initialCitySlug: string;
 }
 
+const MAX_CLIENT_CACHE = 64;
+const panchangClientCache = new Map<string, PanchangResponse>();
+
+function setCachedPanchang(key: string, value: PanchangResponse): void {
+  if (panchangClientCache.has(key)) panchangClientCache.delete(key);
+  panchangClientCache.set(key, value);
+  if (panchangClientCache.size > MAX_CLIENT_CACHE) {
+    const oldest = panchangClientCache.keys().next().value;
+    if (oldest) panchangClientCache.delete(oldest);
+  }
+}
+
 function shiftDateIso(dateStr: string, deltaDays: number): string {
   const [y, m, d] = dateStr.split('-').map(Number);
   const dt = new Date(Date.UTC(y, m - 1, d + deltaDays));
@@ -41,6 +53,12 @@ export const PanchangPage: React.FC<PanchangPageProps> = ({ cities, initialCityS
 
   useEffect(() => {
     let active = true;
+    const cached = panchangClientCache.get(requestKey);
+    if (cached) {
+      trackEvent('page_view', window.location.pathname, customPlace ? 'custom' : citySlug);
+      return;
+    }
+
     const req = customPlace
       ? fetchCoordsPanchang({
           lat: customPlace.lat,
@@ -54,8 +72,8 @@ export const PanchangPage: React.FC<PanchangPageProps> = ({ cities, initialCityS
     req
       .then((res) => {
         if (!active) return;
+        setCachedPanchang(requestKey, res);
         setFetchState({ key: requestKey, data: res, error: '' });
-        if (!dateStr) setDateStr(res.date);
         trackEvent('page_view', window.location.pathname, customPlace ? 'custom' : citySlug);
       })
       .catch((err) => {
@@ -72,8 +90,10 @@ export const PanchangPage: React.FC<PanchangPageProps> = ({ cities, initialCityS
     };
   }, [requestKey, citySlug, customPlace, dateStr]);
 
-  const loading = fetchState.key !== requestKey;
-  const { data, error } = fetchState;
+  const cachedNow = panchangClientCache.get(requestKey);
+  const data = cachedNow ?? fetchState.data;
+  const loading = !cachedNow && fetchState.key !== requestKey;
+  const error = cachedNow ? '' : fetchState.error;
 
   const activeDisplayCity =
     data?.city_label ||
@@ -105,6 +125,14 @@ export const PanchangPage: React.FC<PanchangPageProps> = ({ cities, initialCityS
                 <>
                   <span>·</span>
                   <span className="mono-num">{data.tz_abbr}</span>
+                </>
+              )}
+              {loading && data && (
+                <>
+                  <span>·</span>
+                  <span className="updating-indicator" role="status" aria-live="polite">
+                    Updating…
+                  </span>
                 </>
               )}
             </div>
@@ -195,7 +223,7 @@ export const PanchangPage: React.FC<PanchangPageProps> = ({ cities, initialCityS
       ) : null}
 
       {data && (
-        <>
+        <div className={loading ? 'panchang-content is-updating' : 'panchang-content'}>
           <section className="editorial-card" aria-label="Today's Solar Timeline and 5 Vedic Limbs">
             <SolarTimeline data={data} />
 
@@ -422,7 +450,7 @@ export const PanchangPage: React.FC<PanchangPageProps> = ({ cities, initialCityS
             rahuKaal={data.windows.rahu_kaal.display}
             onClose={() => setShareOpen(false)}
           />
-        </>
+        </div>
       )}
     </div>
   );

@@ -8,7 +8,7 @@ from functools import lru_cache
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from .constants import NAKSHATRAS, RASHIS, TITHI_NAMES, norm_deg
+from .constants import NAKSHATRAS, NATURAL_FRIENDS, RASHIS, TITHI_NAMES, norm_deg
 from .ephemeris import (
     compute_sun_moon_longitudes,
     datetime_to_jd_ut,
@@ -182,20 +182,87 @@ def compute_member_daily_timing(
         avoid_windows.insert(0, {"label": "Chandrashtama", "display": "All day — keep commitments light"})
 
     natal_moon_lord = RASHIS[prof["natal_moon_rashi"]]["lord"]
-    good_lords = BENEFIC_HORA_LORDS | {day_panchang["vara"]["lord"], natal_moon_lord}
+    natal_nak_lord = NAKSHATRAS[prof["natal_nakshatra_index"]]["lord"]
+    friend_lords = NATURAL_FRIENDS.get(natal_moon_lord, set())
+    day_horas = [
+        h
+        for h in day_panchang["horas"]
+        if h["period"] == "Day" and not _overlaps_avoid(h["start_iso"], h["end_iso"], avoid_intervals)
+    ]
+    max_windows = 1 if status == "RED" else 2
+    selected: list[tuple[str, str, str, str]] = []  # (start_iso, end_iso, label, display)
+    selected_intervals: list[tuple[datetime, datetime]] = []
+    used_starts: set[str] = set()
+    used_lords: set[str] = set()
 
-    golden_windows: list[dict[str, str]] = []
+    def _add_interval(s_iso: str, e_iso: str, label: str, display: str, lord: str | None = None) -> bool:
+        if len(selected) >= max_windows or s_iso in used_starts:
+            return False
+        if lord and lord in used_lords:
+            return False
+        if _overlaps_avoid(s_iso, e_iso, selected_intervals):
+            return False
+        used_starts.add(s_iso)
+        if lord:
+            used_lords.add(lord)
+        selected_intervals.append((datetime.fromisoformat(s_iso), datetime.fromisoformat(e_iso)))
+        selected.append((s_iso, e_iso, label, display))
+        return True
+
+    def _add_hora(h: dict[str, Any], label: str) -> bool:
+        return _add_interval(h["start_iso"], h["end_iso"], label, h["display"], lord=h["lord"])
+
     if not chandrashtama_today:
-        if not abhijit.get("wednesday_caution") and not _overlaps_avoid(abhijit["start_iso"], abhijit["end_iso"], avoid_intervals):
-            golden_windows.append({"label": "Abhijit Muhurta", "display": abhijit["display"]})
-        for h in day_panchang["horas"]:
-            if h["period"] != "Day":
-                continue
-            if h["lord"] in good_lords and not _overlaps_avoid(h["start_iso"], h["end_iso"], avoid_intervals):
-                golden_windows.append({"label": f"{h['lord']} Hora", "display": h["display"]})
-            if len(golden_windows) >= 2:
-                break
+        # Priority 1: personal Moon Lord -> Star Lord -> natural friend Hora
+        # (Rahu/Ketu are never in HORA_SEQUENCE, so they safely fall through.)
+        p1 = next((h for h in day_horas if h["lord"] == natal_moon_lord), None)
+        if p1:
+            _add_hora(p1, f"{p1['lord']} Hora (Moon Lord)")
+        else:
+            p1 = next((h for h in day_horas if h["lord"] == natal_nak_lord), None)
+            if p1:
+                _add_hora(p1, f"{p1['lord']} Hora (Star Lord)")
+            else:
+                p1 = next((h for h in day_horas if h["lord"] in friend_lords), None)
+                if p1:
+                    _add_hora(p1, f"{p1['lord']} Hora")
 
+        # Priority 2 (non-RED): non-overlapping Abhijit (skip Wednesday caution), else distinct Star Lord / friend Hora
+        added_p2 = False
+        if len(selected) < max_windows and not abhijit.get("wednesday_caution") and not _overlaps_avoid(
+            abhijit["start_iso"], abhijit["end_iso"], avoid_intervals
+        ):
+            added_p2 = _add_interval(
+                abhijit["start_iso"], abhijit["end_iso"], "Abhijit Muhurta", abhijit["display"]
+            )
+        if len(selected) < max_windows and not added_p2:
+            p2 = next(
+                (h for h in day_horas if h["lord"] == natal_nak_lord and h["lord"] not in used_lords),
+                None,
+            )
+            if p2:
+                _add_hora(p2, f"{p2['lord']} Hora (Star Lord)")
+            else:
+                p2 = next(
+                    (h for h in day_horas if h["lord"] in friend_lords and h["lord"] not in used_lords),
+                    None,
+                )
+                if p2:
+                    _add_hora(p2, f"{p2['lord']} Hora")
+
+        # Fallback: fill remaining slots with distinct benefic / vara lord Horas
+        fallback_lords = BENEFIC_HORA_LORDS | {day_panchang["vara"]["lord"]}
+        for h in day_horas:
+            if len(selected) >= max_windows:
+                break
+            if h["lord"] in fallback_lords:
+                _add_hora(h, f"{h['lord']} Hora")
+
+    primary_best_display = selected[0][3] if selected else ""
+    selected.sort(key=lambda item: item[0])
+    golden_windows: list[dict[str, str]] = [
+        {"label": label, "display": display} for _, _, label, display in selected
+    ]
     if not golden_windows:
         golden_windows = [{"label": "Gentle Flow", "display": "Routine tasks & mindful rest after sunset"}]
 
@@ -207,7 +274,7 @@ def compute_member_daily_timing(
     else:
         headline = f"Mixed day ({tara_name} Tara · House {moon_house} Moon) — act during Golden Hours."
 
-    best_win_str = golden_windows[0]["display"]
+    best_win_str = primary_best_display or golden_windows[0]["display"]
     default_explanation = (
         f"Today places the Moon in {rashis[0]['sanskrit']} (House {moon_house} from your natal {prof['natal_moon_sign']} Moon) "
         f"with {tara_name} Tarabala in {today_nak['name']}. "

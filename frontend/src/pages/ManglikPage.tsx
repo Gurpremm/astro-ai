@@ -58,9 +58,16 @@ export const ManglikPage: React.FC<ManglikPageProps> = ({ user }) => {
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [isSampleResult, setIsSampleResult] = useState(false);
   const [inputsDirty, setInputsDirty] = useState(false);
+  const [primaryTimeUnknown, setPrimaryTimeUnknown] = useState(false);
+  const [partnerTimeUnknown, setPartnerTimeUnknown] = useState(false);
+  const [primaryPlaceUnresolved, setPrimaryPlaceUnresolved] = useState(false);
+  const [partnerPlaceUnresolved, setPartnerPlaceUnresolved] = useState(false);
+  const [sampleResetSeq, setSampleResetSeq] = useState(0);
   const [lastSubmitted, setLastSubmitted] = useState<{
     primary: ManglikPersonInput;
     partner: ManglikPersonInput | null;
+    primaryTimeUnknown: boolean;
+    partnerTimeUnknown: boolean;
   } | null>(null);
   const waitlistMode = cfg.configLoaded && !cfg.stripeConfigured;
 
@@ -90,6 +97,8 @@ export const ManglikPage: React.FC<ManglikPageProps> = ({ user }) => {
         setLastSubmitted({
           primary: payloadPrimary,
           partner: { ...q, name: q.name.trim() || 'Partner Chart' },
+          primaryTimeUnknown: sample ? false : primaryTimeUnknown,
+          partnerTimeUnknown: sample ? false : partnerTimeUnknown,
         });
       } else {
         trackEvent('manglik_check', '/manglik', '', { is_sample: sample });
@@ -98,7 +107,12 @@ export const ManglikPage: React.FC<ManglikPageProps> = ({ user }) => {
         setMatchResult(null);
         setIsSampleResult(sample);
         setInputsDirty(false);
-        setLastSubmitted({ primary: payloadPrimary, partner: null });
+        setLastSubmitted({
+          primary: payloadPrimary,
+          partner: null,
+          primaryTimeUnknown: sample ? false : primaryTimeUnknown,
+          partnerTimeUnknown: false,
+        });
       }
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Unable to evaluate birth chart right now.');
@@ -109,12 +123,21 @@ export const ManglikPage: React.FC<ManglikPageProps> = ({ user }) => {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (primaryPlaceUnresolved || (partnerEnabled && partnerPlaceUnresolved)) {
+      setError('Please select a matching birth city from the dropdown suggestions before checking.');
+      return;
+    }
     void runCheck(primary, partnerEnabled, partner, false);
   };
 
   const handleLoadSample = () => {
     setPrimary(DEFAULT_PRIMARY);
     setPartnerEnabled(false);
+    setPrimaryTimeUnknown(false);
+    setPartnerTimeUnknown(false);
+    setPrimaryPlaceUnresolved(false);
+    setPartnerPlaceUnresolved(false);
+    setSampleResetSeq((s) => s + 1);
     void runCheck(DEFAULT_PRIMARY, false, partner, true);
   };
 
@@ -207,31 +230,58 @@ export const ManglikPage: React.FC<ManglikPageProps> = ({ user }) => {
 
             <div className="field-group">
               <label className="field-label" htmlFor="input-manglik-time">
-                Birth time (exact — use 12:00 only if unknown)
+                Birth time (exact)
               </label>
               <input
                 id="input-manglik-time"
                 type="time"
                 required
+                disabled={primaryTimeUnknown}
                 className="text-input"
                 value={primary.birth_time}
                 onChange={(e) => updatePrimary({ ...primary, birth_time: e.target.value })}
               />
+              <label
+                htmlFor="checkbox-manglik-time-unknown"
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: 'var(--ink-secondary)', marginTop: 4, cursor: 'pointer' }}
+              >
+                <input
+                  id="checkbox-manglik-time-unknown"
+                  type="checkbox"
+                  checked={primaryTimeUnknown}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setPrimaryTimeUnknown(checked);
+                    if (checked) {
+                      updatePrimary({ ...primary, birth_time: '12:00' });
+                    } else if (singleResult || matchResult) {
+                      setInputsDirty(true);
+                    }
+                  }}
+                />
+                Birth time unknown (estimate using 12:00 noon — Chandra/Moon check only)
+              </label>
             </div>
 
             <PlaceAutocomplete
+              key={`p1-${sampleResetSeq}`}
               id="input-manglik-place"
               label="Birth place"
               value={primary.place_name}
-              onSelectPlace={(p) =>
+              onUnresolvedChange={(u) => {
+                setPrimaryPlaceUnresolved(u);
+                if (!u) setError('');
+              }}
+              onSelectPlace={(p) => {
+                setError('');
                 updatePrimary({
                   ...primary,
                   place_name: p.place_name,
                   lat: p.lat,
                   lon: p.lon,
                   timezone: p.timezone,
-                })
-              }
+                });
+              }}
             />
           </div>
 
@@ -274,24 +324,50 @@ export const ManglikPage: React.FC<ManglikPageProps> = ({ user }) => {
                     id="input-partner-time"
                     type="time"
                     required
+                    disabled={partnerTimeUnknown}
                     className="text-input"
                     value={partner.birth_time}
                     onChange={(e) => updatePartner({ ...partner, birth_time: e.target.value })}
                   />
+                  <label
+                    htmlFor="checkbox-partner-time-unknown"
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: 'var(--ink-secondary)', marginTop: 4, cursor: 'pointer' }}
+                  >
+                    <input
+                      id="checkbox-partner-time-unknown"
+                      type="checkbox"
+                      checked={partnerTimeUnknown}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setPartnerTimeUnknown(checked);
+                        if (checked) {
+                          updatePartner({ ...partner, birth_time: '12:00' });
+                        } else if (singleResult || matchResult) {
+                          setInputsDirty(true);
+                        }
+                      }}
+                    />
+                    Birth time unknown (estimate using 12:00 noon — Chandra/Moon check only)
+                  </label>
                 </div>
                 <PlaceAutocomplete
                   id="input-partner-place"
                   label="Partner birth place"
                   value={partner.place_name}
-                  onSelectPlace={(p) =>
+                  onUnresolvedChange={(u) => {
+                    setPartnerPlaceUnresolved(u);
+                    if (!u) setError('');
+                  }}
+                  onSelectPlace={(p) => {
+                    setError('');
                     updatePartner({
                       ...partner,
                       place_name: p.place_name,
                       lat: p.lat,
                       lon: p.lon,
                       timezone: p.timezone,
-                    })
-                  }
+                    });
+                  }}
                 />
               </div>
             </div>
@@ -311,7 +387,10 @@ export const ManglikPage: React.FC<ManglikPageProps> = ({ user }) => {
               id="btn-toggle-partner"
               type="button"
               className="btn-secondary"
-              onClick={() => setPartnerEnabled((v) => !v)}
+              onClick={() => {
+                if (partnerEnabled) setPartnerPlaceUnresolved(false);
+                setPartnerEnabled((v) => !v);
+              }}
             >
               <Users size={16} />
               {partnerEnabled ? 'Hide Partner Form' : 'Compare Partner Chart'}
@@ -408,6 +487,29 @@ export const ManglikPage: React.FC<ManglikPageProps> = ({ user }) => {
                 </div>
               </div>
 
+              {(lastSubmitted?.primaryTimeUnknown || (matchResult && lastSubmitted?.partnerTimeUnknown)) && (() => {
+                const p1Unk = Boolean(lastSubmitted?.primaryTimeUnknown);
+                const p2Unk = Boolean(matchResult && lastSubmitted?.partnerTimeUnknown);
+                const whichLabel =
+                  p1Unk && p2Unk
+                    ? 'Both charts'
+                    : p1Unk
+                      ? matchResult
+                        ? `Primary Chart (${primaryDisplayName})`
+                        : 'This chart'
+                      : `Partner 2 (${String(partnerResult?.meta?.name || 'Partner Chart')})`;
+                return (
+                  <div id="manglik-unknown-time-notice" className="alert-banner" role="note" style={{ marginBottom: 14 }}>
+                    <div>
+                      <strong>{whichLabel}: approximate birth time (12:00 noon estimate).</strong>
+                      <p style={{ margin: '2px 0 0', fontSize: 13 }}>
+                        Ascendant (Lagna) shifts every ~2 hours, so Lagna-based Mars houses are approximate. Rely primarily on Mars from Moon (Chandra Lagna) until exact birth time is verified.
+                      </p>
+                    </div>
+                  </div>
+                );
+              })()}
+
               {activeManglik.regional_note && (
                 <div className="info-banner" style={{ marginBottom: 14 }}>
                   {activeManglik.regional_note}
@@ -425,7 +527,7 @@ export const ManglikPage: React.FC<ManglikPageProps> = ({ user }) => {
                 </div>
               )}
 
-              {matchResult?.comparison && (
+              {!isSamePersonWarning && matchResult?.comparison && (
                 <div
                   className={matchResult.comparison.balanced ? 'info-banner' : 'alert-banner'}
                   style={{ marginBottom: 14 }}

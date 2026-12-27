@@ -8,6 +8,7 @@ interface PlaceAutocompleteProps {
   value: string;
   placeholder?: string;
   onSelectPlace: (place: { place_name: string; lat: number; lon: number; timezone?: string }) => void;
+  onUnresolvedChange?: (unresolved: boolean) => void;
 }
 
 export const PlaceAutocomplete: React.FC<PlaceAutocompleteProps> = ({
@@ -16,6 +17,7 @@ export const PlaceAutocomplete: React.FC<PlaceAutocompleteProps> = ({
   value,
   placeholder = 'Type city, state, country…',
   onSelectPlace,
+  onUnresolvedChange,
 }) => {
   const [draftState, setDraftState] = useState<{ base: string; text: string } | null>(null);
   const [hitsState, setHitsState] = useState<{ query: string; items: PlaceHit[] }>({ query: '', items: [] });
@@ -39,6 +41,7 @@ export const PlaceAutocomplete: React.FC<PlaceAutocompleteProps> = ({
     setHitsState({ query: '', items: [] });
     setOpen(false);
     setHint('');
+    onUnresolvedChange?.(false);
     onSelectPlace({
       place_name: formatHitLabel(h),
       lat: h.lat,
@@ -51,6 +54,7 @@ export const PlaceAutocomplete: React.FC<PlaceAutocompleteProps> = ({
     setDraftState({ base: value, text: nextVal });
     setHint('');
     const trimmed = nextVal.trim();
+    onUnresolvedChange?.(trimmed !== value.trim());
     const seq = ++searchSeqRef.current;
     if (trimmed.length < 2) {
       setHitsState({ query: '', items: [] });
@@ -85,9 +89,14 @@ export const PlaceAutocomplete: React.FC<PlaceAutocompleteProps> = ({
         selectHit(hits[0]);
       } else {
         setHint('Select a matching city from the dropdown to update coordinates.');
+        onUnresolvedChange?.(true);
       }
+    } else if (hasUncommittedDraft) {
+      setHint('Select a matching city from the dropdown to update coordinates.');
+      onUnresolvedChange?.(true);
     } else {
       setHint('');
+      onUnresolvedChange?.(false);
     }
   };
 
@@ -110,7 +119,22 @@ export const PlaceAutocomplete: React.FC<PlaceAutocompleteProps> = ({
         onChange={(e) => handleChange(e.target.value)}
         onFocus={() => {
           isFocusedRef.current = true;
-          if (hits.length > 0) setOpen(true);
+          if (hits.length > 0) {
+            setOpen(true);
+          } else if (hasUncommittedDraft && trimmedDisplay.length >= 2) {
+            const seq = ++searchSeqRef.current;
+            searchPlaces(trimmedDisplay, 7)
+              .then((res) => {
+                if (searchSeqRef.current !== seq) return;
+                setHitsState({ query: trimmedDisplay, items: res });
+                if (isFocusedRef.current) setOpen(res.length > 0);
+              })
+              .catch(() => {
+                if (searchSeqRef.current !== seq) return;
+                setHitsState({ query: trimmedDisplay, items: [] });
+                setOpen(false);
+              });
+          }
         }}
         onKeyDown={(e) => {
           if (e.key === 'Enter' && open && hits.length > 0) {

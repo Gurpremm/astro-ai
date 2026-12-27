@@ -128,6 +128,8 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
   const [newRel, setNewRel] = useState('Self');
   const [newBirthDate, setNewBirthDate] = useState('1991-04-18');
   const [newBirthTime, setNewBirthTime] = useState('07:45');
+  const [birthTimeUnknown, setBirthTimeUnknown] = useState(false);
+  const [placeUnresolved, setPlaceUnresolved] = useState(false);
   const [newPlace, setNewPlace] = useState<{
     place_name: string;
     lat: number;
@@ -404,6 +406,8 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
     setNewRel('Self');
     setNewBirthDate('1991-04-18');
     setNewBirthTime('07:45');
+    setBirthTimeUnknown(false);
+    setPlaceUnresolved(false);
     setNewPlace(DEFAULT_PLACE);
     setShowForm(false);
   };
@@ -437,6 +441,8 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
     setNewRel(source.relationship_label || 'Family');
     setNewBirthDate(source.birth_date || '1991-04-18');
     setNewBirthTime((source.birth_time || '07:45').slice(0, 5));
+    setBirthTimeUnknown(false);
+    setPlaceUnresolved(false);
     setNewPlace({
       place_name: source.place_name || DEFAULT_PLACE.place_name,
       lat: typeof source.lat === 'number' ? source.lat : DEFAULT_PLACE.lat,
@@ -451,6 +457,10 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
     const trimmedName = newName.trim();
     if (!trimmedName) {
       setError('Please enter a name or nickname.');
+      return;
+    }
+    if (placeUnresolved) {
+      setError('Please select a matching birth city from the dropdown suggestions.');
       return;
     }
     const isEditing = Boolean(editingId);
@@ -754,6 +764,8 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
                     setNewRel('Self');
                     setNewBirthDate('1991-04-18');
                     setNewBirthTime('07:45');
+                    setBirthTimeUnknown(false);
+                    setPlaceUnresolved(false);
                     setNewPlace(DEFAULT_PLACE);
                     setShowForm(true);
                   }
@@ -835,10 +847,32 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
                   id="input-member-time"
                   type="time"
                   required
+                  disabled={birthTimeUnknown}
                   className="text-input"
                   value={newBirthTime}
                   onChange={(e) => setNewBirthTime(e.target.value)}
                 />
+                <label
+                  htmlFor="checkbox-member-time-unknown"
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: 'var(--ink-secondary)', marginTop: 4, cursor: 'pointer' }}
+                >
+                  <input
+                    id="checkbox-member-time-unknown"
+                    type="checkbox"
+                    checked={birthTimeUnknown}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setBirthTimeUnknown(checked);
+                      if (checked) setNewBirthTime('12:00');
+                    }}
+                  />
+                  Birth time unknown (use 12:00 noon estimate)
+                </label>
+                {birthTimeUnknown && (
+                  <span style={{ fontSize: 11.5, color: 'var(--ink-muted)' }}>
+                    Tarabala &amp; Chandrabala depend on Moon sign/Nakshatra (usually accurate unless born near a transition).
+                  </span>
+                )}
               </div>
 
               <div style={{ gridColumn: '1 / -1' }}>
@@ -848,6 +882,7 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
                   label="Birth city (autocomplete)"
                   value={newPlace.place_name}
                   onSelectPlace={setNewPlace}
+                  onUnresolvedChange={setPlaceUnresolved}
                 />
               </div>
             </div>

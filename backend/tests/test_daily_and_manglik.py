@@ -372,6 +372,68 @@ def test_birth_lunar_month_uses_exact_amanta() -> None:
     assert prof["birth_lunar_month"] == dp["lunar_month"]["amanta"]
 
 
+def test_family_golden_windows_are_personalized() -> None:
+    """Sample family members must receive distinct, non-overlapping, non-duplicate Hora windows clear of avoid spans."""
+    from backend.routers.daily import SAMPLE_FAMILY_PROFILES
+
+    bay = get_city_by_slug("bay-area")
+    assert bay is not None
+    base_d = datetime(2026, 12, 27).date()
+    for offset in range(7):
+        d_obj = base_d + timedelta(days=offset)
+        date_str = d_obj.isoformat()
+        day_p = compute_day_panchang(
+            date_str,
+            bay["lat"],
+            bay["lon"],
+            bay["timezone"],
+            city_label=bay["name"],
+            backend="nasa",
+            include_upcoming_festivals=False,
+        )
+        fam = compute_family_daily_timing(
+            SAMPLE_FAMILY_PROFILES,
+            date_str,
+            bay["lat"],
+            bay["lon"],
+            bay["timezone"],
+            city_label=bay["name"],
+            backend="nasa",
+            day_panchang=day_p,
+        )
+        by_id = {m["member_id"]: m for m in fam["members"]}
+        if offset == 0:
+            assert by_id["sample-kiran"]["golden_windows"][0]["label"] == "Gentle Flow"
+            assert len(by_id["sample-aarav"]["golden_windows"]) == 1
+            sig = lambda m: tuple((w["label"], w["display"]) for w in m["golden_windows"])
+            assert len({sig(by_id["sample-aarav"]), sig(by_id["sample-priya"]), sig(by_id["sample-rohan"])}) == 3
+
+        rk_s, rk_e = _parse_display_range_minutes(day_p["windows"]["rahu_kaal"]["display"])
+        ym_s, ym_e = _parse_display_range_minutes(day_p["windows"]["yamaganda"]["display"])
+        for m in fam["members"]:
+            if m["chandrashtama"]["active_today"]:
+                assert m["golden_windows"][0]["label"] == "Gentle Flow"
+                continue
+            if m["status"] == "RED":
+                assert len(m["golden_windows"]) <= 1
+            ranges: list[tuple[int, int]] = []
+            labels: list[str] = []
+            for gw in m["golden_windows"]:
+                if day_p["vara"]["weekday_sun0"] == 3:
+                    assert gw["label"] != "Abhijit Muhurta"
+                if "Hora" in gw["label"] or "Abhijit" in gw["label"]:
+                    gs, ge = _parse_display_range_minutes(gw["display"])
+                    for a_s, a_e in ((rk_s, rk_e), (ym_s, ym_e)):
+                        assert max(gs, a_s) >= min(ge, a_e), f"{date_str} {m['name']} {gw} overlaps avoid"
+                    for ps, pe in ranges:
+                        assert max(gs, ps) >= min(ge, pe), f"{date_str} {m['name']} overlapping golden windows {m['golden_windows']}"
+                    ranges.append((gs, ge))
+                    labels.append(gw["label"])
+            # Chronological order + no duplicate Hora lord/label on same day
+            assert [r[0] for r in ranges] == sorted(r[0] for r in ranges), f"{date_str} {m['name']} not chronological"
+            assert len(labels) == len(set(labels)), f"{date_str} {m['name']} duplicate labels {labels}"
+
+
 # ---------------------------------------------------------------------------
 # 5. Manglik Engine & Pair Comparison & Second Opinion PDF
 # ---------------------------------------------------------------------------

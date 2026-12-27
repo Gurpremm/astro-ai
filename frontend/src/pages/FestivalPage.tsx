@@ -80,6 +80,9 @@ export const FestivalPage: React.FC<FestivalPageProps> = ({
   const fallbackCityName = cities.find((c) => c.slug === citySlug)?.name || citySlug.replace(/-/g, ' ');
   const fallbackFestName = festivalSlug.replace(/-/g, ' ').replace(/\b\w/g, (ch) => ch.toUpperCase());
   const fest = activeData?.festival;
+  const hasTraditionSplit = Boolean(
+    fest?.has_tradition_split && fest.extra.smartha_date && fest.extra.vaishnava_date
+  );
   const isSolarFestival = fest?.category === 'Solar Festival' || festivalSlug === 'makar-sankranti' || festivalSlug === 'pongal';
 
   useEffect(() => {
@@ -150,7 +153,9 @@ export const FestivalPage: React.FC<FestivalPageProps> = ({
             <div className="window-card window-card--good">
               <div className="metric-label" style={{ color: 'var(--positive-ink)' }}>
                 <Calendar size={14} style={{ display: 'inline', marginRight: 5 }} />
-                Local Date — {activeData.city.name}
+                {hasTraditionSplit && fest.extra.smartha_date && fest.extra.vaishnava_date
+                  ? `Vaishnava Date — ${activeData.city.name}`
+                  : `Local Date — ${activeData.city.name}`}
               </div>
               <div className="hero-h1" style={{ fontSize: 30, margin: '8px 0 4px', color: 'var(--positive-ink)' }}>
                 {fest.date_display}
@@ -159,10 +164,29 @@ export const FestivalPage: React.FC<FestivalPageProps> = ({
                 Lunar Month: <strong>{fest.lunar_month}</strong> · Category: {fest.category}
               </p>
               {fest.extra.smartha_date && fest.extra.vaishnava_date && (
-                <p style={{ margin: '8px 0 0', fontSize: 13.5, color: 'var(--ink-primary)' }}>
-                  Smartha: <strong className="mono-num">{formatShortIsoDate(fest.extra.smartha_date)}</strong> · Vaishnava:{' '}
-                  <strong className="mono-num">{formatShortIsoDate(fest.extra.vaishnava_date)}</strong>
-                </p>
+                hasTraditionSplit ? (
+                  <div
+                    role="note"
+                    style={{
+                      marginTop: 10,
+                      padding: '8px 10px',
+                      borderRadius: 'var(--radius-sm)',
+                      background: 'var(--warn-bg)',
+                      border: '1px solid var(--warn-border)',
+                      fontSize: 13.5,
+                      color: 'var(--warn-ink)',
+                    }}
+                  >
+                    <strong>Tradition Split</strong> · Smartha:{' '}
+                    <strong className="mono-num">{formatShortIsoDate(fest.extra.smartha_date)}</strong> · Vaishnava:{' '}
+                    <strong className="mono-num">{formatShortIsoDate(fest.extra.vaishnava_date)}</strong>
+                  </div>
+                ) : (
+                  <p style={{ margin: '8px 0 0', fontSize: 13.5, color: 'var(--ink-primary)' }}>
+                    Smartha: <strong className="mono-num">{formatShortIsoDate(fest.extra.smartha_date)}</strong> · Vaishnava:{' '}
+                    <strong className="mono-num">{formatShortIsoDate(fest.extra.vaishnava_date)}</strong>
+                  </p>
+                )
               )}
               {fest.extra.parana_window && (
                 <p style={{ margin: '6px 0 0', fontSize: 13.5, color: 'var(--positive-ink)' }}>
@@ -219,7 +243,7 @@ export const FestivalPage: React.FC<FestivalPageProps> = ({
                         return `Solar ingress occurs ${localWhen} in ${activeData.city.short_name}${locTime} and ${indiaWhen} in New Delhi${inTime}. Because observance follows the sunrise/sunset rule in each city, the calendar dates differ.`;
                       })()
                     : `Observance follows which tithi is active at local sunrise${fest.extra.parana_window ? ' (and pre-dawn Arunodaya for Vaishnava Ekadashi)' : ''} in ${activeData.city.short_name}, rather than New Delhi (IST) sunrise.`
-                  : fest.has_tradition_split && fest.extra.smartha_date && fest.extra.vaishnava_date
+                  : hasTraditionSplit && fest.extra.smartha_date && fest.extra.vaishnava_date
                     ? `Vaishnava ${fest.name} falls on ${formatShortIsoDate(fest.extra.vaishnava_date)} in both ${activeData.city.short_name} and New Delhi this year (Smartha observes ${formatShortIsoDate(fest.extra.smartha_date)} locally).`
                     : `${fest.name} falls on the same Gregorian calendar date in ${activeData.city.short_name} and New Delhi this year.`}
               </p>
@@ -340,7 +364,7 @@ export const FestivalPage: React.FC<FestivalPageProps> = ({
                   : '';
             const customShareText = fest.differs_from_india
               ? `${fest.name} ${year} — ${activeData.city.name}: ${shortLocal} vs India: ${shortIndia}${extraDetail} ${sharePageUrl}`
-              : fest.has_tradition_split && fest.extra.smartha_date && fest.extra.vaishnava_date
+              : hasTraditionSplit && fest.extra.smartha_date && fest.extra.vaishnava_date
                 ? `${fest.name} ${year} in ${activeData.city.name}: Vaishnava ${shortLocal} (matches India; Smartha ${formatShortIsoDate(fest.extra.smartha_date)})${extraDetail} ${sharePageUrl}`
                 : `${fest.name} ${year} in ${activeData.city.name}: ${shortLocal} (matches India)${extraDetail} ${sharePageUrl}`;
             return (

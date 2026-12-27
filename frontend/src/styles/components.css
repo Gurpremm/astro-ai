@@ -257,6 +257,10 @@
 }
 
 .city-chip {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+  cursor: pointer;
   min-height: 38px;
   padding: 6px 12px;
   border-radius: var(--radius-sm);
@@ -1958,4 +1962,40 @@
     min-width: 0;
     width: 100%;
   }
+}
+
+.festival-quick-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-hairline);
+  font-size: 12.5px;
+}
+
+.festival-quick-links--standalone {
+  margin-top: 18px;
+  padding: 12px 16px;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+}
+
+.festival-quick-links-label {
+  color: var(--ink-muted);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.festival-quick-link {
+  color: var(--ink-secondary);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  font-weight: 500;
+}
+
+.festival-quick-link:hover {
+  color: var(--accent-vermilion);
 }

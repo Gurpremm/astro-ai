@@ -11,6 +11,7 @@ import { DailyFamilyPage } from './pages/DailyFamilyPage';
 import { FestivalPage } from './pages/FestivalPage';
 import { LegalPage } from './pages/LegalPage';
 import { ManglikPage } from './pages/ManglikPage';
+import { NotFoundPage } from './pages/NotFoundPage';
 import { PanchangPage } from './pages/PanchangPage';
 import { SuccessPage } from './pages/SuccessPage';
 import type { AuthUser, FlagshipCity } from './types/astro';
@@ -51,7 +52,8 @@ const AppShell: React.FC = () => {
   };
 
   const renderPage = () => {
-    const clean = pathname.replace(/\/+$/, '') || '/';
+    const clean = pathname.replace(/\/+/g, '/').replace(/\/+$/, '') || '/';
+    const normalizedLower = clean.toLowerCase().replace(/_/g, '-');
 
     if (clean === '/daily') {
       return (
@@ -82,20 +84,24 @@ const AppShell: React.FC = () => {
       return <LegalPage section="methodology" />;
     }
 
-    const festMatch = clean.match(/^\/([a-z0-9-]+)\/(\d{4})\/([a-z0-9-]+)$/);
+    const festMatch = normalizedLower.match(/^\/([a-z0-9-]+)\/(\d{4})\/([a-z0-9-]+)$/);
     if (festMatch) {
+      const yearNum = Number(festMatch[2]);
+      if (yearNum < 2025 || yearNum > 2030) {
+        return <NotFoundPage />;
+      }
       return (
         <FestivalPage
           cities={cities}
           festivalSlug={festMatch[1]}
-          year={Number(festMatch[2])}
+          year={yearNum}
           citySlug={festMatch[3]}
           userEmail={user?.email}
         />
       );
     }
 
-    const panchangMatch = clean.match(/^\/panchang\/([a-z0-9-]+)$/);
+    const panchangMatch = normalizedLower.match(/^\/panchang\/([a-z0-9-]+)$/);
     if (panchangMatch) {
       return (
         <PanchangPage
@@ -107,18 +113,22 @@ const AppShell: React.FC = () => {
       );
     }
 
-    const defaultCity =
-      user?.home_city_slug ||
-      getSavedGuestCitySlug(cities.map((c) => c.slug)) ||
-      'bay-area';
-    return (
-      <PanchangPage
-        cities={cities}
-        initialCitySlug={defaultCity}
-        userEmail={user?.email}
-        isFoundingMember={Boolean(user?.founding_member_active)}
-      />
-    );
+    if (clean === '/') {
+      const defaultCity =
+        user?.home_city_slug ||
+        getSavedGuestCitySlug(cities.map((c) => c.slug)) ||
+        'bay-area';
+      return (
+        <PanchangPage
+          cities={cities}
+          initialCitySlug={defaultCity}
+          userEmail={user?.email}
+          isFoundingMember={Boolean(user?.founding_member_active)}
+        />
+      );
+    }
+
+    return <NotFoundPage />;
   };
 
   return (

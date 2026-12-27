@@ -25,6 +25,10 @@ from backend.config import get_settings  # noqa: E402
 from backend.db import init_db  # noqa: E402
 from backend.geo.cities import get_city_by_slug, list_flagship_cities  # noqa: E402
 from backend.geo.resolver import get_places_count  # noqa: E402
+from backend.jyotish.festivals import (  # noqa: E402
+    find_festival_by_slug,
+    resolve_canonical_festival_slug,
+)
 from backend.routers import (  # noqa: E402
     analytics,
     auth,
@@ -100,7 +104,7 @@ def health_check() -> dict[str, Any]:
     }
 
 
-@app.get("/robots.txt", response_class=PlainTextResponse)
+@app.api_route("/robots.txt", methods=["GET", "HEAD"], response_class=PlainTextResponse)
 def robots_txt() -> PlainTextResponse:
     settings = get_settings()
     base = settings.app_base_url.rstrip("/")
@@ -108,16 +112,22 @@ def robots_txt() -> PlainTextResponse:
         [
             "User-agent: *",
             "Allow: /",
+            "Allow: /api/festivals/*/card.png",
+            "Allow: /api/panchang/*/card.png",
             "Disallow: /api/",
             "Disallow: /checkout/",
             f"Sitemap: {base}/sitemap.xml",
             "",
         ]
     )
-    return PlainTextResponse(body, media_type="text/plain; charset=utf-8")
+    return PlainTextResponse(
+        body,
+        media_type="text/plain; charset=utf-8",
+        headers={"Cache-Control": "public, max-age=3600"},
+    )
 
 
-@app.get("/sitemap.xml")
+@app.api_route("/sitemap.xml", methods=["GET", "HEAD"])
 def sitemap_xml() -> Response:
     settings = get_settings()
     base = settings.app_base_url.rstrip("/")
@@ -131,13 +141,23 @@ def sitemap_xml() -> Response:
         f"{base}/methodology",
     ]
     festival_slugs_2027 = [
+        "saphala-ekadashi",
         "makar-sankranti",
         "pausha-putrada-ekadashi",
         "vasant-panchami",
         "maha-shivaratri",
         "holi",
+        "ugadi",
         "ram-navami",
+        "akshaya-tritiya",
+        "nirjala-ekadashi",
+        "raksha-bandhan",
+        "janmashtami",
+        "ganesh-chaturthi",
+        "sharad-navratri",
+        "dussehra",
         "diwali",
+        "vaikuntha-ekadashi",
     ]
     for city in list_flagship_cities(include_reference=False):
         slug = city["slug"]
@@ -153,7 +173,11 @@ def sitemap_xml() -> Response:
         f"{items_xml}\n"
         "</urlset>\n"
     )
-    return Response(content=xml, media_type="application/xml; charset=utf-8")
+    return Response(
+        content=xml,
+        media_type="application/xml; charset=utf-8",
+        headers={"Cache-Control": "public, max-age=3600"},
+    )
 
 
 def _city_today_iso(city_obj: dict[str, Any] | None) -> str:
@@ -161,30 +185,115 @@ def _city_today_iso(city_obj: dict[str, Any] | None) -> str:
     return datetime.now(ZoneInfo(tz_name)).date().isoformat()
 
 
+def _not_found_seo(brand: str, default_og_image: str) -> dict[str, Any]:
+    return {
+        "status_code": 404,
+        "robots": "noindex, nofollow",
+        "title": f"Page Not Found | {brand}",
+        "description": f"The requested page could not be found on {brand}.",
+        "canonical": None,
+        "og_image": default_og_image,
+        "ld_json": None,
+    }
+
+
 def _build_route_seo(clean_path: str) -> dict[str, Any]:
     settings = get_settings()
     brand = settings.brand_name
     base = settings.app_base_url.rstrip("/")
-    canonical = f"{base}/{clean_path}" if clean_path else f"{base}/"
-    og_image = f"{base}/api/panchang/bay-area/card.png?date={_city_today_iso(None)}"
-    title = f"{brand} — Daily Vedic Panchang, Family Timing & Manglik Second Opinion"
-    desc = (
+    default_og_image = f"{base}/api/panchang/bay-area/card.png?date={_city_today_iso(None)}"
+    default_desc = (
         "Clean, ad-free local sunrise Panchang, 5-profile Family Daily Timing, and classical "
         "Manglik Dosha cancellation checks computed from public-domain JPL DE440s ephemeris data."
     )
-    ld_json: dict[str, Any] = {
-        "@context": "https://schema.org",
-        "@type": "WebSite",
-        "name": brand,
-        "url": base,
-        "description": desc,
+    website_ref = {"@type": "WebSite", "name": brand, "url": f"{base}/"}
+
+    if clean_path == "":
+        title = f"{brand} — Daily Vedic Panchang, Family Timing & Manglik Second Opinion"
+        return {
+            "status_code": 200,
+            "robots": "",
+            "title": title,
+            "description": default_desc,
+            "canonical": f"{base}/",
+            "og_image": default_og_image,
+            "ld_json": {
+                "@context": "https://schema.org",
+                "@type": "WebSite",
+                "name": brand,
+                "url": f"{base}/",
+                "description": default_desc,
+            },
+        }
+
+    static_pages: dict[str, tuple[str, str]] = {
+        "daily": (
+            f"Family Daily Timing (Green / Amber / Red) | {brand}",
+            "Compare up to 5 family birth charts side-by-side: Tarabala, Chandrashtama caution alerts, "
+            "Golden Hours, Rahu Kaal, and lunar birthdays.",
+        ),
+        "manglik": (
+            f"Free Manglik Dosha & Cancellation Second Opinion | {brand}",
+            "Instant Lagna, Moon, and Venus Mangal Dosha evaluation with 9 cited classical cancellation rules "
+            "and zero fear-mongering.",
+        ),
+        "privacy": (
+            f"Privacy Policy | {brand}",
+            f"How {brand} handles birth data, optional account sign-in, and zero-ad privacy practices.",
+        ),
+        "terms": (
+            f"Terms of Service | {brand}",
+            f"Terms of service for using {brand} daily Panchang, festival calendars, and astrology reports.",
+        ),
+        "refunds": (
+            f"30-Day Refund Policy | {brand}",
+            f"Our straightforward 30-day refund policy for {brand} paid plans and reports.",
+        ),
+        "methodology": (
+            f"Calculation Methodology | {brand}",
+            f"How {brand} calculates local sunrise Panchang, festival dates, Parana windows, and classical Manglik checks.",
+        ),
     }
 
+    if clean_path in static_pages:
+        title, desc = static_pages[clean_path]
+        canonical = f"{base}/{clean_path}"
+        return {
+            "status_code": 200,
+            "robots": "",
+            "title": title,
+            "description": desc,
+            "canonical": canonical,
+            "og_image": default_og_image,
+            "ld_json": {
+                "@context": "https://schema.org",
+                "@type": "WebPage",
+                "name": title,
+                "url": canonical,
+                "description": desc,
+                "isPartOf": website_ref,
+            },
+        }
+
+    if clean_path == "checkout/success":
+        return {
+            "status_code": 200,
+            "robots": "noindex, nofollow",
+            "title": f"Order Confirmed | {brand}",
+            "description": f"Your {brand} order confirmation.",
+            "canonical": None,
+            "og_image": default_og_image,
+            "ld_json": None,
+        }
+
     parts = [p for p in clean_path.split("/") if p]
-    if len(parts) >= 2 and parts[0] == "panchang":
+    if len(parts) == 2 and parts[0] == "panchang":
         city_obj = get_city_by_slug(parts[1])
-        city_name = city_obj["name"] if city_obj else parts[1].replace("-", " ").title()
-        city_slug = city_obj["slug"] if city_obj else parts[1]
+        if not city_obj:
+            return _not_found_seo(brand, default_og_image)
+        city_name = city_obj["name"]
+        city_slug = city_obj["slug"]
+        canonical = f"{base}/panchang/{city_slug}"
         title = f"{city_name} Today's Panchang, Tithi & Rahu Kaal | {brand}"
         desc = (
             f"{city_name} daily Panchang: local sunrise timings, "
@@ -193,72 +302,140 @@ def _build_route_seo(clean_path: str) -> dict[str, Any]:
         og_image = f"{base}/api/panchang/{city_slug}/card.png?date={_city_today_iso(city_obj)}"
         ld_json = {
             "@context": "https://schema.org",
-            "@type": "WebPage",
-            "name": title,
-            "url": canonical,
-            "description": desc,
+            "@graph": [
+                {
+                    "@type": "WebPage",
+                    "name": title,
+                    "url": canonical,
+                    "description": desc,
+                    "image": og_image,
+                    "isPartOf": website_ref,
+                },
+                {
+                    "@type": "BreadcrumbList",
+                    "itemListElement": [
+                        {"@type": "ListItem", "position": 1, "name": brand, "item": f"{base}/"},
+                        {
+                            "@type": "ListItem",
+                            "position": 2,
+                            "name": f"{city_name} Panchang",
+                            "item": canonical,
+                        },
+                    ],
+                },
+            ],
         }
-    elif len(parts) >= 3 and parts[1].isdigit():
-        fest_slug, year_str, city_raw = parts[0], parts[1], parts[2]
+        return {
+            "status_code": 200,
+            "robots": "",
+            "title": title,
+            "description": desc,
+            "canonical": canonical,
+            "og_image": og_image,
+            "ld_json": ld_json,
+        }
+
+    if len(parts) == 3 and re.fullmatch(r"[0-9]{4}", parts[1]):
+        fest_raw, year_str, city_raw = parts[0], parts[1], parts[2]
+        year_int = int(year_str)
+        if year_int < 2025 or year_int > 2030:
+            return _not_found_seo(brand, default_og_image)
         city_obj = get_city_by_slug(city_raw)
-        city_name = city_obj["name"] if city_obj else city_raw.replace("-", " ").title()
-        city_slug = city_obj["slug"] if city_obj else city_raw
-        fest_title = fest_slug.replace("-", " ").title()
-        title = f"{fest_title} {year_str} Date in {city_name} (Local vs India) | {brand}"
+        canonical_fest = resolve_canonical_festival_slug(fest_raw)
+        if not city_obj or not canonical_fest:
+            return _not_found_seo(brand, default_og_image)
+        matches = find_festival_by_slug(
+            canonical_fest,
+            year_int,
+            city_obj["lat"],
+            city_obj["lon"],
+            city_obj["timezone"],
+            backend=settings.ephemeris_backend,
+        )
+        if not matches:
+            return _not_found_seo(brand, default_og_image)
+
+        from urllib.parse import quote as _url_quote
+
+        city_name = city_obj["name"]
+        city_slug = city_obj["slug"]
+        fest_title = "Ekadashi Calendar" if canonical_fest == "ekadashi" else matches[0]["name"]
+        canonical = f"{base}/{canonical_fest}/{year_int}/{city_slug}"
+        title = f"{fest_title} {year_int} Date in {city_name} (Local vs India) | {brand}"
         desc = (
-            f"Verify the exact {year_str} sunrise observance date for {fest_title} in {city_name}, "
+            f"Verify the exact {year_int} sunrise observance date for {fest_title} in {city_name}, "
             "including Smartha/Vaishnava timing and India IST date differences."
         )
-        if city_obj and 2025 <= int(year_str) <= 2030:
-            from urllib.parse import quote as _url_quote
-
-            og_image = f"{base}/api/festivals/{int(year_str)}/{city_slug}/{_url_quote(fest_slug, safe='')}/card.png"
-        else:
-            og_image = f"{base}/api/panchang/{city_slug}/card.png?date={_city_today_iso(city_obj)}"
+        og_image = (
+            f"{base}/api/festivals/{year_int}/{city_slug}/{_url_quote(canonical_fest, safe='')}/card.png"
+        )
         ld_json = {
             "@context": "https://schema.org",
-            "@type": "Event",
-            "name": f"{fest_title} ({year_str}) — {city_name}",
-            "description": desc,
-            "url": canonical,
+            "@graph": [
+                {
+                    "@type": "WebPage",
+                    "name": title,
+                    "url": canonical,
+                    "description": desc,
+                    "image": og_image,
+                    "isPartOf": website_ref,
+                },
+                {
+                    "@type": "BreadcrumbList",
+                    "itemListElement": [
+                        {"@type": "ListItem", "position": 1, "name": brand, "item": f"{base}/"},
+                        {
+                            "@type": "ListItem",
+                            "position": 2,
+                            "name": f"{city_name} Panchang",
+                            "item": f"{base}/panchang/{city_slug}",
+                        },
+                        {
+                            "@type": "ListItem",
+                            "position": 3,
+                            "name": f"{fest_title} {year_int}",
+                            "item": canonical,
+                        },
+                    ],
+                },
+            ],
         }
-    elif clean_path == "daily":
-        title = f"Family Daily Timing (Green / Amber / Red) | {brand}"
-        desc = (
-            "Compare up to 5 family birth charts side-by-side: Tarabala, Chandrashtama caution alerts, "
-            "Golden Hours, Rahu Kaal, and lunar birthdays."
-        )
-    elif clean_path == "manglik":
-        title = f"Free Manglik Dosha & Cancellation Second Opinion | {brand}"
-        desc = (
-            "Instant Lagna, Moon, and Venus Mangal Dosha evaluation with 9 cited classical cancellation rules "
-            "and zero fear-mongering."
-        )
+        return {
+            "status_code": 200,
+            "robots": "",
+            "title": title,
+            "description": desc,
+            "canonical": canonical,
+            "og_image": og_image,
+            "ld_json": ld_json,
+        }
 
-    return {
-        "title": title,
-        "description": desc,
-        "canonical": canonical,
-        "og_image": og_image,
-        "ld_json": ld_json,
-    }
+    return _not_found_seo(brand, default_og_image)
 
 
 def _inject_meta_into_html(raw_html: str, seo: dict[str, Any]) -> str:
     safe_title = html.escape(seo["title"])
     safe_desc = html.escape(seo["description"], quote=True)
-    safe_canon = html.escape(seo["canonical"], quote=True)
     safe_img = html.escape(seo["og_image"], quote=True)
-    safe_ld = json.dumps(seo["ld_json"]).replace("<", "\\u003c").replace(">", "\\u003e")
 
-    meta_block = "\n".join(
+    meta_lines = [f'<meta name="description" content="{safe_desc}" />']
+    if seo.get("robots"):
+        safe_robots = html.escape(seo["robots"], quote=True)
+        meta_lines.append(f'<meta name="robots" content="{safe_robots}" />')
+    if seo.get("canonical"):
+        safe_canon = html.escape(seo["canonical"], quote=True)
+        meta_lines.append(f'<link rel="canonical" href="{safe_canon}" />')
+    meta_lines.extend(
         [
-            f'<meta name="description" content="{safe_desc}" />',
-            f'<link rel="canonical" href="{safe_canon}" />',
             '<meta property="og:type" content="website" />',
             f'<meta property="og:title" content="{safe_title}" />',
             f'<meta property="og:description" content="{safe_desc}" />',
-            f'<meta property="og:url" content="{safe_canon}" />',
+        ]
+    )
+    if seo.get("canonical"):
+        meta_lines.append(f'<meta property="og:url" content="{html.escape(seo["canonical"], quote=True)}" />')
+    meta_lines.extend(
+        [
             f'<meta property="og:image" content="{safe_img}" />',
             '<meta property="og:image:width" content="1080" />',
             '<meta property="og:image:height" content="1350" />',
@@ -266,12 +443,15 @@ def _inject_meta_into_html(raw_html: str, seo: dict[str, Any]) -> str:
             f'<meta name="twitter:title" content="{safe_title}" />',
             f'<meta name="twitter:description" content="{safe_desc}" />',
             f'<meta name="twitter:image" content="{safe_img}" />',
-            f'<script type="application/ld+json">{safe_ld}</script>',
         ]
     )
+    if seo.get("ld_json") is not None:
+        safe_ld = json.dumps(seo["ld_json"]).replace("<", "\\u003c").replace(">", "\\u003e")
+        meta_lines.append(f'<script type="application/ld+json">{safe_ld}</script>')
+    meta_block = "\n".join(meta_lines)
 
     cleaned = re.sub(
-        r'<meta\b[^>]*(?:name=["\'](?:description|twitter:[^"\']+)["\']|property=["\']og:[^"\']+["\'])[^>]*>\s*',
+        r'<meta\b[^>]*(?:name=["\'](?:description|robots|twitter:[^"\']+)["\']|property=["\']og:[^"\']+["\'])[^>]*>\s*',
         "",
         raw_html,
         flags=re.IGNORECASE,
@@ -289,7 +469,13 @@ def _inject_meta_into_html(raw_html: str, seo: dict[str, Any]) -> str:
         flags=re.IGNORECASE | re.DOTALL,
     )
 
-    updated = re.sub(r"<title>.*?</title>", f"<title>{safe_title}</title>", cleaned, count=1, flags=re.DOTALL)
+    updated = re.sub(
+        r"<title>.*?</title>",
+        lambda _: f"<title>{safe_title}</title>",
+        cleaned,
+        count=1,
+        flags=re.DOTALL,
+    )
     if updated == cleaned:
         meta_block = f"<title>{safe_title}</title>\n{meta_block}"
     if "</head>" in updated:
@@ -320,10 +506,11 @@ def serve_spa(full_path: str) -> HTMLResponse:
 
     clean_path = full_path.strip("/")
     seo = _build_route_seo(clean_path)
+    status_code = int(seo.get("status_code", 200))
     index_file = _FRONTEND_DIST / "index.html"
     if index_file.is_file():
         raw_html = index_file.read_text(encoding="utf-8")
-        return HTMLResponse(_inject_meta_into_html(raw_html, seo))
+        return HTMLResponse(_inject_meta_into_html(raw_html, seo), status_code=status_code)
 
     settings = get_settings()
     fallback_html = (
@@ -337,4 +524,4 @@ def serve_spa(full_path: str) -> HTMLResponse:
         f"<p>{html.escape(settings.ephemeris_credit)}</p></main>"
         "</body></html>"
     )
-    return HTMLResponse(_inject_meta_into_html(fallback_html, seo))
+    return HTMLResponse(_inject_meta_into_html(fallback_html, seo), status_code=status_code)

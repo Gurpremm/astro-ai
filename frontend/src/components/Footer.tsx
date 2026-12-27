@@ -6,6 +6,7 @@ export const Footer: React.FC = () => {
   const { brandName, ephemerisCredit, supportEmail } = useBrandConfig();
 
   const go = (e: React.MouseEvent<HTMLAnchorElement>, path: string) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
     e.preventDefault();
     navigateTo(path);
   };
@@ -22,6 +23,9 @@ export const Footer: React.FC = () => {
           </a>
           <a href="/manglik" onClick={(e) => go(e, '/manglik')}>
             Manglik Check
+          </a>
+          <a href="/saphala-ekadashi/2027/bay-area" onClick={(e) => go(e, '/saphala-ekadashi/2027/bay-area')}>
+            Saphala Ekadashi 2027
           </a>
           <a href="/makar-sankranti/2027/bay-area" onClick={(e) => go(e, '/makar-sankranti/2027/bay-area')}>
             Makar Sankranti 2027

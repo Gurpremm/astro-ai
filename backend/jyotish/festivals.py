@@ -72,6 +72,22 @@ FESTIVAL_SLUG_ALIASES: dict[str, str] = {
     "diwali": "diwali",
 }
 
+VALID_FESTIVAL_SLUGS: frozenset[str] = frozenset(
+    {slug for _, slug in EKADASHI_NAMES.values()}
+    | set(FESTIVAL_SLUG_ALIASES.keys())
+    | set(FESTIVAL_SLUG_ALIASES.values())
+    | {f"{m.lower()}-purnima" for m in HINDU_MONTHS}
+    | {f"{m.lower()}-amavasya" for m in HINDU_MONTHS}
+    | {"guru-purnima"}
+)
+
+
+def resolve_canonical_festival_slug(slug: str) -> str | None:
+    """Resolve a festival slug or alias strictly against the known registry."""
+    clean = (slug or "").strip().lower().replace("_", "-")
+    canonical = FESTIVAL_SLUG_ALIASES.get(clean, clean)
+    return canonical if canonical in VALID_FESTIVAL_SLUGS else None
+
 
 def _signed_angle_diff(a: float, target: float) -> float:
     return ((a - target + 180.0) % 360.0) - 180.0
@@ -625,12 +641,10 @@ def find_festival_by_slug(
     backend: str | None = None,
 ) -> list[dict[str, Any]]:
     """Find matching festivals for programmatic SEO routes (supports aliases like 'ekadashi', 'pongal')."""
-    clean = (slug or "").strip().lower().replace("_", "-")
-    canonical = FESTIVAL_SLUG_ALIASES.get(clean, clean)
+    canonical = resolve_canonical_festival_slug(slug)
+    if canonical is None:
+        return []
     all_items = get_festivals_for_year(year, lat, lon, tz_name, backend=backend)
     if canonical == "ekadashi":
         return [f for f in all_items if f["category"] == "Ekadashi"]
-    exact = [f for f in all_items if f["slug"] == canonical]
-    if exact:
-        return exact
-    return [f for f in all_items if canonical in f["slug"] or canonical in f["name"].lower()]
+    return [f for f in all_items if f["slug"] == canonical]

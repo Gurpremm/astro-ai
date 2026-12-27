@@ -8,7 +8,8 @@ import { SolarTimeline } from '../components/SolarTimeline';
 import { WeekStrip } from '../components/WeekStrip';
 import { useBrandConfig } from '../config/brand';
 import { trackEvent } from '../lib/analytics';
-import { fetchCityPanchang, fetchCoordsPanchang } from '../lib/api';
+import { ApiError, fetchCityPanchang, fetchCoordsPanchang } from '../lib/api';
+import { NotFoundPage } from './NotFoundPage';
 import {
   buildCityRequestKey,
   cityTodayIso,
@@ -64,7 +65,8 @@ export const PanchangPage: React.FC<PanchangPageProps> = ({
     key: string;
     data: PanchangResponse | null;
     error: string;
-  }>({ key: '', data: null, error: '' });
+    notFound: boolean;
+  }>({ key: '', data: null, error: '', notFound: false });
   const [showHoras, setShowHoras] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const lastTrackedRouteRef = useRef<string>('');
@@ -107,14 +109,16 @@ export const PanchangPage: React.FC<PanchangPageProps> = ({
       .then((res) => {
         if (!active) return;
         setCachedPanchang(requestKey, res);
-        setFetchState({ key: requestKey, data: res, error: '' });
+        setFetchState({ key: requestKey, data: res, error: '', notFound: false });
       })
       .catch((err) => {
         if (!active) return;
+        const isNotFound = customLat === undefined && err instanceof ApiError && err.status === 404;
         setFetchState((prev) => ({
           key: requestKey,
-          data: prev.data,
+          data: isNotFound ? null : prev.data,
           error: err instanceof Error ? err.message : 'Unable to load Panchang.',
+          notFound: isNotFound,
         }));
       });
 
@@ -127,6 +131,7 @@ export const PanchangPage: React.FC<PanchangPageProps> = ({
   const data = cachedNow ?? fetchState.data;
   const loading = !cachedNow && fetchState.key !== requestKey;
   const error = cachedNow ? '' : fetchState.key === requestKey ? fetchState.error : '';
+  const isNotFound = !cachedNow && !customPlace && fetchState.key === requestKey && fetchState.notFound;
 
   const currentDataDate = data?.date;
   const activeCityObj = cities.find((c) => c.slug === citySlug);
@@ -137,8 +142,9 @@ export const PanchangPage: React.FC<PanchangPageProps> = ({
   const activeCityCountry = activeCityObj?.country || 'US';
 
   useEffect(() => {
+    if (isNotFound) return;
     document.title = `${activeDisplayCity} Panchang — Tithi, Nakshatra & Rahu Kaal | ${cfg.brandName}`;
-  }, [activeDisplayCity, cfg.brandName]);
+  }, [activeDisplayCity, cfg.brandName, isNotFound]);
 
   const isCustomPlace = customPlace !== null;
   const weekBaseDate = cityTodayIso(
@@ -179,6 +185,19 @@ export const PanchangPage: React.FC<PanchangPageProps> = ({
     data?.upcoming_festivals?.[0];
 
   const effectiveSlugForLinks = customPlace ? 'bay-area' : citySlug;
+
+  if (isNotFound) {
+    return <NotFoundPage />;
+  }
+
+  const quickFestivals2027 = [
+    { slug: 'saphala-ekadashi', label: 'Saphala Ekadashi' },
+    { slug: 'makar-sankranti', label: 'Makar Sankranti' },
+    { slug: 'vasant-panchami', label: 'Vasant Panchami' },
+    { slug: 'maha-shivaratri', label: 'Maha Shivaratri' },
+    { slug: 'holi', label: 'Holi' },
+    { slug: 'diwali', label: 'Diwali' },
+  ];
 
   return (
     <div className="page-container">
@@ -230,6 +249,7 @@ export const PanchangPage: React.FC<PanchangPageProps> = ({
         <CitySelector
           cities={cities}
           activeSlug={customPlace ? '' : citySlug}
+          getCityHref={(slug) => `/panchang/${slug}`}
           onSelectCitySlug={(slug) => {
             setCustomState(null);
             setDateState({ routeKey: `city:${slug}`, value: '' });
@@ -644,6 +664,27 @@ export const PanchangPage: React.FC<PanchangPageProps> = ({
           />
         </div>
       )}
+
+      <nav className="festival-quick-links festival-quick-links--standalone" aria-label={`2027 festival dates for ${activeCityShort}`}>
+        <span className="festival-quick-links-label">2027 dates ({activeCityShort}):</span>
+        {quickFestivals2027.map((f) => {
+          const href = `/${f.slug}/2027/${effectiveSlugForLinks}`;
+          return (
+            <a
+              key={f.slug}
+              href={href}
+              className="festival-quick-link"
+              onClick={(e) => {
+                if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                e.preventDefault();
+                navigateTo(href);
+              }}
+            >
+              {f.label}
+            </a>
+          );
+        })}
+      </nav>
     </div>
   );
 };

@@ -9,6 +9,7 @@ interface CitySelectorProps {
   onSelectCitySlug: (slug: string) => void;
   onSelectCustomPlace?: (place: { name: string; lat: number; lon: number; timezone?: string }) => void;
   showSearch?: boolean;
+  getCityHref?: (slug: string) => string;
 }
 
 export const CitySelector: React.FC<CitySelectorProps> = ({
@@ -17,6 +18,7 @@ export const CitySelector: React.FC<CitySelectorProps> = ({
   onSelectCitySlug,
   onSelectCustomPlace,
   showSearch = true,
+  getCityHref,
 }) => {
   const [query, setQuery] = useState('');
   const [hits, setHits] = useState<PlaceHit[]>([]);
@@ -42,21 +44,44 @@ export const CitySelector: React.FC<CitySelectorProps> = ({
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10, width: '100%' }}>
       <div className="city-chips" role="group" aria-label="Flagship diaspora cities">
         <div className="city-chips-row">
-          {cities.map((c) => (
-            <button
-              key={c.slug}
-              id={`city-chip-${c.slug}`}
-              type="button"
-              className={`city-chip ${activeSlug === c.slug ? 'city-chip--active' : ''}`}
-              onClick={() => {
-                setQuery('');
-                setOpen(false);
-                onSelectCitySlug(c.slug);
-              }}
-            >
-              {c.short_name}
-            </button>
-          ))}
+          {cities.map((c) => {
+            const cls = `city-chip ${activeSlug === c.slug ? 'city-chip--active' : ''}`;
+            if (getCityHref) {
+              return (
+                <a
+                  key={c.slug}
+                  id={`city-chip-${c.slug}`}
+                  href={getCityHref(c.slug)}
+                  className={cls}
+                  aria-current={activeSlug === c.slug ? 'page' : undefined}
+                  onClick={(e) => {
+                    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                    e.preventDefault();
+                    setQuery('');
+                    setOpen(false);
+                    onSelectCitySlug(c.slug);
+                  }}
+                >
+                  {c.short_name}
+                </a>
+              );
+            }
+            return (
+              <button
+                key={c.slug}
+                id={`city-chip-${c.slug}`}
+                type="button"
+                className={cls}
+                onClick={() => {
+                  setQuery('');
+                  setOpen(false);
+                  onSelectCitySlug(c.slug);
+                }}
+              >
+                {c.short_name}
+              </button>
+            );
+          })}
         </div>
 
         {showSearch && onSelectCustomPlace && (

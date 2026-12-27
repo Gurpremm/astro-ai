@@ -279,8 +279,105 @@ def test_panchang_card_festivals_and_seo_routes(isolated_env) -> None:
 
     robots = client.get("/robots.txt")
     assert robots.status_code == 200 and "Sitemap:" in robots.text
+    assert "Allow: /api/festivals/*/card.png" in robots.text
+    assert "Allow: /api/panchang/*/card.png" in robots.text
+    assert "Disallow: /api/" in robots.text
+    assert "Disallow: /checkout/" in robots.text
+    assert client.head("/robots.txt").status_code == 200
+
     sitemap = client.get("/sitemap.xml")
     assert sitemap.status_code == 200 and "/panchang/bay-area" in sitemap.text
+    assert client.head("/sitemap.xml").status_code == 200
+    for city_slug in ("bay-area", "los-angeles", "new-york", "new-jersey", "dallas", "toronto", "sydney"):
+        assert f"/saphala-ekadashi/2027/{city_slug}" in sitemap.text
+        assert f"/makar-sankranti/2027/{city_slug}" in sitemap.text
+
+
+def test_seo_jsonld_canonical_404s_and_sydney_maha_shivaratri() -> None:
+    import json
+    from backend.geo.cities import get_city_by_slug
+    from backend.jyotish.festivals import VALID_FESTIVAL_SLUGS, get_festivals_for_year
+
+    client = TestClient(app)
+
+    def _extract_ld_json(html_text: str) -> dict:
+        m = re.search(
+            r'<script type="application/ld\+json">(.*?)</script>',
+            html_text,
+            flags=re.DOTALL,
+        )
+        assert m is not None, "Missing JSON-LD script block"
+        return json.loads(m.group(1))
+
+    def _extract_canonical(html_text: str) -> str:
+        m = re.search(r'<link rel="canonical" href="([^"]+)"\s*/?>', html_text)
+        assert m is not None, "Missing canonical link"
+        return m.group(1)
+
+    # Festival pages emit WebPage + BreadcrumbList (zero Event critical errors)
+    for path in (
+        "/saphala-ekadashi/2027/bay-area",
+        "/saphala-ekadashi/2027/new-york",
+        "/saphala-ekadashi/2027/toronto",
+        "/maha-shivaratri/2027/sydney",
+    ):
+        res = client.get(path)
+        assert res.status_code == 200, path
+        assert '"@type": "Event"' not in res.text
+        assert '"@type":"Event"' not in res.text
+        assert _extract_canonical(res.text).endswith(path)
+        assert "noindex" not in res.text
+        ld = _extract_ld_json(res.text)
+        types = {node.get("@type") for node in ld.get("@graph", [])}
+        assert types == {"WebPage", "BreadcrumbList"}, (path, ld)
+        bc = next(n for n in ld["@graph"] if n["@type"] == "BreadcrumbList")
+        assert len(bc["itemListElement"]) == 3
+
+    # Alias route canonicalizes to canonical festival + city slug
+    alias_res = client.get("/pongal/2027/nyc")
+    assert alias_res.status_code == 200
+    assert _extract_canonical(alias_res.text).endswith("/makar-sankranti/2027/new-york")
+
+    # Checkout success stays 200 but noindex without canonical
+    chk = client.get("/checkout/success")
+    assert chk.status_code == 200
+    assert '<meta name="robots" content="noindex, nofollow" />' in chk.text
+    assert 'rel="canonical"' not in chk.text
+
+    # True HTTP 404s for unknown routes, invalid city, invalid festival, bad/unicode/5-digit year, extra segment
+    for bad_path in (
+        "/nonexistent-test-route",
+        "/saphala-ekadashi/2027/invalid-city",
+        "/invalid-festival/2027/bay-area",
+        "/saphala-ekadashi/2020/bay-area",
+        "/saphala-ekadashi/02027/bay-area",
+        "/saphala-ekadashi/²/bay-area",
+        "/saphala-ekadashi/2026/bay-area",
+        "/panchang/invalid-city",
+        "/saphala-ekadashi/2027/bay-area/extra",
+        "/a/2027/bay-area",
+    ):
+        r404 = client.get(bad_path)
+        assert r404.status_code == 404, (bad_path, r404.status_code)
+        assert '<meta name="robots" content="noindex, nofollow" />' in r404.text
+        assert 'rel="canonical"' not in r404.text
+        assert "application/ld+json" not in r404.text
+
+    # Sydney Maha Shivaratri 2027 API + PNG card check
+    ms = client.get("/api/festivals/2027/sydney/maha-shivaratri")
+    assert ms.status_code == 200
+    ms_f = ms.json()["festival"]
+    assert ms_f["date"] == "2027-03-06"
+    assert "AEDT (Nishita)" in ms_f["extra"].get("puja_window", "")
+    ms_card = client.get("/api/festivals/2027/sydney/maha-shivaratri/card.png")
+    assert ms_card.status_code == 200 and ms_card.content.startswith(b"\x89PNG")
+
+    # Every festival slug generated across 2025-2030 is in VALID_FESTIVAL_SLUGS
+    ba = get_city_by_slug("bay-area")
+    assert ba is not None
+    for yr in range(2025, 2031):
+        for item in get_festivals_for_year(yr, ba["lat"], ba["lon"], ba["timezone"], backend="nasa"):
+            assert item["slug"] in VALID_FESTIVAL_SLUGS, (yr, item["slug"])
 
 
 # ---------------------------------------------------------------------------

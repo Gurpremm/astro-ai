@@ -8,6 +8,7 @@ import { trackEvent } from '../lib/analytics';
 import { ApiError, fetchFestivalDetail } from '../lib/api';
 import { navigateTo } from '../lib/router';
 import type { FestivalDetailResponse, FlagshipCity } from '../types/astro';
+import { NotFoundPage } from './NotFoundPage';
 
 const SHORT_WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -61,7 +62,8 @@ export const FestivalPage: React.FC<FestivalPageProps> = ({
     key: string;
     data: FestivalDetailResponse | null;
     error: string;
-  }>({ key: '', data: null, error: '' });
+    notFound: boolean;
+  }>({ key: '', data: null, error: '', notFound: false });
   const [shareOpen, setShareOpen] = useState(false);
 
   useEffect(() => {
@@ -69,7 +71,7 @@ export const FestivalPage: React.FC<FestivalPageProps> = ({
     fetchFestivalDetail(year, citySlug, festivalSlug)
       .then((res) => {
         if (!active) return;
-        setState({ key: requestKey, data: res, error: '' });
+        setState({ key: requestKey, data: res, error: '', notFound: false });
         trackEvent('page_view', window.location.pathname, citySlug, {
           festival: festivalSlug,
           year,
@@ -77,10 +79,12 @@ export const FestivalPage: React.FC<FestivalPageProps> = ({
       })
       .catch((err) => {
         if (!active) return;
+        const isNotFound = err instanceof ApiError && (err.status === 404 || err.status === 422);
         setState({
           key: requestKey,
           data: null,
           error: err instanceof ApiError ? err.message : 'Unable to load festival dates.',
+          notFound: isNotFound,
         });
       });
 
@@ -93,6 +97,7 @@ export const FestivalPage: React.FC<FestivalPageProps> = ({
   const { data, error } = state;
   const activeData = !loading ? data : null;
   const activeError = !loading ? error : '';
+  const isNotFound = !loading && state.notFound;
 
   const fallbackCityName = cities.find((c) => c.slug === citySlug)?.name || citySlug.replace(/-/g, ' ');
   const fallbackFestName = festivalSlug.replace(/-/g, ' ').replace(/\b\w/g, (ch) => ch.toUpperCase());
@@ -103,10 +108,15 @@ export const FestivalPage: React.FC<FestivalPageProps> = ({
   const isSolarFestival = fest?.category === 'Solar Festival' || festivalSlug === 'makar-sankranti' || festivalSlug === 'pongal';
 
   useEffect(() => {
+    if (isNotFound) return;
     const titleCity = activeData?.city.name || fallbackCityName;
     const titleFest = fest?.name || fallbackFestName;
     document.title = `${titleFest} ${year} in ${titleCity} | ${cfg.brandName}`;
-  }, [cfg.brandName, activeData?.city.name, fallbackCityName, fallbackFestName, fest?.name, year]);
+  }, [cfg.brandName, isNotFound, activeData?.city.name, fallbackCityName, fallbackFestName, fest?.name, year]);
+
+  if (isNotFound) {
+    return <NotFoundPage />;
+  }
 
   return (
     <div className="page-container">
@@ -154,6 +164,7 @@ export const FestivalPage: React.FC<FestivalPageProps> = ({
           cities={cities}
           activeSlug={citySlug}
           showSearch={false}
+          getCityHref={(slug) => `/${festivalSlug}/${year}/${slug}`}
           onSelectCitySlug={(nextSlug) => {
             setShareOpen(false);
             navigateTo(`/${festivalSlug}/${year}/${nextSlug}`);

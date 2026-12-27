@@ -259,7 +259,7 @@ def _deterministic_manglik_sections(
             f"{len(triggered_rules)} classical exemption rule(s) actively soften the placement. "
             "Traditional texts treat this chart as cancelled/mild rather than a marriage obstacle."
         )
-    elif severity == "Cancelled / Mild":
+    elif severity in ("Cancelled / Mild", "Mild (Moon-2nd Only)"):
         exec_sum = (
             f"Mars is clear from Lagna and falls only in a mild Chandra position ({analysis.get('details', '')}). "
             "Most traditional lineages treat a Lagna-clear, 2nd-from-Moon placement as mild rather than active Kuja Dosha."

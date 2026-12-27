@@ -19,6 +19,7 @@ from backend.geo.cities import get_city_by_slug, list_flagship_cities
 from backend.jyotish.daily_timing import (
     compute_family_daily_timing,
     compute_member_daily_timing,
+    extract_natal_timing_profile,
 )
 from backend.jyotish.festivals import (
     find_festival_by_slug,
@@ -342,6 +343,35 @@ def test_family_daily_timing_batch_and_validation() -> None:
                     )
 
 
+def test_birth_lunar_month_uses_exact_amanta() -> None:
+    """Between New Moon and Sankranti (e.g. 2026-12-01), solar-sign approx gives Margashirsha instead of Kartika."""
+    bay = get_city_by_slug("bay-area")
+    assert bay is not None
+
+    dp = compute_day_panchang(
+        "2026-12-01",
+        bay["lat"],
+        bay["lon"],
+        bay["timezone"],
+        city_label=bay["name"],
+        backend="nasa",
+        include_upcoming_festivals=False,
+    )
+    sr_time = datetime.fromisoformat(dp["sunrise_iso"]).strftime("%H:%M:%S")
+    prof = extract_natal_timing_profile(
+        {
+            "id": "amanta_check",
+            "name": "Amanta Check",
+            "birth_date": "2026-12-01",
+            "birth_time": sr_time,
+            "timezone": bay["timezone"],
+        },
+        backend="nasa",
+    )
+    assert dp["lunar_month"]["amanta"] == "Kartika"
+    assert prof["birth_lunar_month"] == dp["lunar_month"]["amanta"]
+
+
 # ---------------------------------------------------------------------------
 # 5. Manglik Engine & Pair Comparison & Second Opinion PDF
 # ---------------------------------------------------------------------------
@@ -461,7 +491,7 @@ def test_manglik_analysis_pair_and_pdf() -> None:
         pat_sun["meta"],
     )
     assert sum(1 for r in m_sun["cancellation_rules"] if r["triggered"]) == 0
-    assert m_sun["severity"] == "Cancelled / Mild"
+    assert m_sun["severity"] == "Mild (Moon-2nd Only)"
     assert "classical rule" not in m_sun["verdict_headline"]
     assert "2nd-from-Moon" in m_sun["verdict_headline"]
     assert "2nd house from Moon" in m_sun["regional_note"]

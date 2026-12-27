@@ -90,6 +90,7 @@ const AppShell: React.FC = () => {
           festivalSlug={festMatch[1]}
           year={Number(festMatch[2])}
           citySlug={festMatch[3]}
+          userEmail={user?.email}
         />
       );
     }

@@ -41,29 +41,30 @@ export const CitySelector: React.FC<CitySelectorProps> = ({
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10, width: '100%' }}>
       <div className="city-chips" role="group" aria-label="Flagship diaspora cities">
-        {cities.map((c) => (
-          <button
-            key={c.slug}
-            id={`city-chip-${c.slug}`}
-            type="button"
-            className={`city-chip ${activeSlug === c.slug ? 'city-chip--active' : ''}`}
-            onClick={() => {
-              setQuery('');
-              setOpen(false);
-              onSelectCitySlug(c.slug);
-            }}
-          >
-            {c.short_name}
-          </button>
-        ))}
+        <div className="city-chips-row">
+          {cities.map((c) => (
+            <button
+              key={c.slug}
+              id={`city-chip-${c.slug}`}
+              type="button"
+              className={`city-chip ${activeSlug === c.slug ? 'city-chip--active' : ''}`}
+              onClick={() => {
+                setQuery('');
+                setOpen(false);
+                onSelectCitySlug(c.slug);
+              }}
+            >
+              {c.short_name}
+            </button>
+          ))}
+        </div>
 
         {showSearch && onSelectCustomPlace && (
-          <div className="autocomplete-wrap" style={{ flex: '1 1 220px' }}>
+          <div className="autocomplete-wrap city-search-wrap">
             <input
               id="input-city-search"
               type="search"
-              className="text-input"
-              style={{ minHeight: 40, padding: '7px 12px', fontSize: 13.5 }}
+              className="text-input city-search-input"
               placeholder="Other US / global city…"
               value={query}
               aria-label="Search custom city for sunrise Panchang"

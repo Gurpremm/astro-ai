@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Calendar, Globe, Share2, Users } from 'lucide-react';
 import { CitySelector } from '../components/CitySelector';
+import { FestivalAlertBar } from '../components/FestivalAlertBar';
 import { ShareCardModal } from '../components/ShareCardModal';
 import { useBrandConfig } from '../config/brand';
 import { trackEvent } from '../lib/analytics';
@@ -8,11 +9,26 @@ import { ApiError, fetchFestivalDetail } from '../lib/api';
 import { navigateTo } from '../lib/router';
 import type { FestivalDetailResponse, FlagshipCity } from '../types/astro';
 
+const SHORT_WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function formatShortIsoDate(iso: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso.trim());
+  if (!m) return iso;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  const dt = new Date(Date.UTC(year, month - 1, day));
+  if (Number.isNaN(dt.getTime())) return iso;
+  return `${SHORT_WEEKDAYS[dt.getUTCDay()]}, ${SHORT_MONTHS[dt.getUTCMonth()]} ${String(day).padStart(2, '0')}`;
+}
+
 interface FestivalPageProps {
   cities: FlagshipCity[];
   festivalSlug: string;
   year: number;
   citySlug: string;
+  userEmail?: string;
 }
 
 export const FestivalPage: React.FC<FestivalPageProps> = ({
@@ -20,6 +36,7 @@ export const FestivalPage: React.FC<FestivalPageProps> = ({
   festivalSlug,
   year,
   citySlug,
+  userEmail,
 }) => {
   const cfg = useBrandConfig();
   const requestKey = `${year}:${citySlug}:${festivalSlug}`;
@@ -57,17 +74,19 @@ export const FestivalPage: React.FC<FestivalPageProps> = ({
 
   const loading = state.key !== requestKey;
   const { data, error } = state;
+  const activeData = !loading ? data : null;
+  const activeError = !loading ? error : '';
 
   const fallbackCityName = cities.find((c) => c.slug === citySlug)?.name || citySlug.replace(/-/g, ' ');
   const fallbackFestName = festivalSlug.replace(/-/g, ' ').replace(/\b\w/g, (ch) => ch.toUpperCase());
-  const fest = data?.festival;
+  const fest = activeData?.festival;
   const isSolarFestival = fest?.category === 'Solar Festival' || festivalSlug === 'makar-sankranti' || festivalSlug === 'pongal';
 
   useEffect(() => {
-    const titleCity = data?.city.name || fallbackCityName;
+    const titleCity = activeData?.city.name || fallbackCityName;
     const titleFest = fest?.name || fallbackFestName;
     document.title = `${titleFest} ${year} in ${titleCity} | ${cfg.brandName}`;
-  }, [cfg.brandName, data?.city.name, fallbackCityName, fallbackFestName, fest?.name, year]);
+  }, [cfg.brandName, activeData?.city.name, fallbackCityName, fallbackFestName, fest?.name, year]);
 
   return (
     <div className="page-container">
@@ -80,7 +99,7 @@ export const FestivalPage: React.FC<FestivalPageProps> = ({
               <span>{year} Calendar</span>
             </div>
             <h1 className="hero-h1">
-              {fest?.name || fallbackFestName} {year} in {data?.city.name || fallbackCityName}
+              {fest?.name || fallbackFestName} {year} in {activeData?.city.name || fallbackCityName}
             </h1>
             <p className="hero-subtitle">
               {isSolarFestival
@@ -115,20 +134,23 @@ export const FestivalPage: React.FC<FestivalPageProps> = ({
           cities={cities}
           activeSlug={citySlug}
           showSearch={false}
-          onSelectCitySlug={(nextSlug) => navigateTo(`/${festivalSlug}/${year}/${nextSlug}`)}
+          onSelectCitySlug={(nextSlug) => {
+            setShareOpen(false);
+            navigateTo(`/${festivalSlug}/${year}/${nextSlug}`);
+          }}
         />
       </div>
 
       {loading && <div className="editorial-card">Computing astronomical festival observance…</div>}
-      {error && <div className="error-banner">{error}</div>}
+      {activeError && <div className="error-banner">{activeError}</div>}
 
-      {data && fest && (
+      {activeData && fest && (
         <>
           <section className="window-grid" aria-label="Local vs India date comparison">
             <div className="window-card window-card--good">
               <div className="metric-label" style={{ color: 'var(--positive-ink)' }}>
                 <Calendar size={14} style={{ display: 'inline', marginRight: 5 }} />
-                Local Date — {data.city.name}
+                Local Date — {activeData.city.name}
               </div>
               <div className="hero-h1" style={{ fontSize: 30, margin: '8px 0 4px', color: 'var(--positive-ink)' }}>
                 {fest.date_display}
@@ -138,8 +160,8 @@ export const FestivalPage: React.FC<FestivalPageProps> = ({
               </p>
               {fest.extra.smartha_date && fest.extra.vaishnava_date && (
                 <p style={{ margin: '8px 0 0', fontSize: 13.5, color: 'var(--ink-primary)' }}>
-                  Smartha: <strong className="mono-num">{fest.extra.smartha_date}</strong> · Vaishnava:{' '}
-                  <strong className="mono-num">{fest.extra.vaishnava_date}</strong>
+                  Smartha: <strong className="mono-num">{formatShortIsoDate(fest.extra.smartha_date)}</strong> · Vaishnava:{' '}
+                  <strong className="mono-num">{formatShortIsoDate(fest.extra.vaishnava_date)}</strong>
                 </p>
               )}
               {fest.extra.parana_window && (
@@ -194,10 +216,12 @@ export const FestivalPage: React.FC<FestivalPageProps> = ({
                               : 'at a different local solar time';
                         const locTime = fest.start_local ? ` (${fest.start_local})` : '';
                         const inTime = fest.india_start_local ? ` (${fest.india_start_local})` : '';
-                        return `Solar ingress occurs ${localWhen} in ${data.city.short_name}${locTime} and ${indiaWhen} in New Delhi${inTime}. Because observance follows the sunrise/sunset rule in each city, the calendar dates differ.`;
+                        return `Solar ingress occurs ${localWhen} in ${activeData.city.short_name}${locTime} and ${indiaWhen} in New Delhi${inTime}. Because observance follows the sunrise/sunset rule in each city, the calendar dates differ.`;
                       })()
-                    : `Observance follows which tithi is active at local sunrise${fest.extra.parana_window ? ' (and pre-dawn Arunodaya for Vaishnava Ekadashi)' : ''} in ${data.city.short_name}, rather than New Delhi (IST) sunrise.`
-                  : `${fest.name} falls on the same Gregorian calendar date in ${data.city.short_name} and New Delhi this year.`}
+                    : `Observance follows which tithi is active at local sunrise${fest.extra.parana_window ? ' (and pre-dawn Arunodaya for Vaishnava Ekadashi)' : ''} in ${activeData.city.short_name}, rather than New Delhi (IST) sunrise.`
+                  : fest.has_tradition_split && fest.extra.smartha_date && fest.extra.vaishnava_date
+                    ? `Vaishnava ${fest.name} falls on ${formatShortIsoDate(fest.extra.vaishnava_date)} in both ${activeData.city.short_name} and New Delhi this year (Smartha observes ${formatShortIsoDate(fest.extra.smartha_date)} locally).`
+                    : `${fest.name} falls on the same Gregorian calendar date in ${activeData.city.short_name} and New Delhi this year.`}
               </p>
               {fest.start_local && (
                 <p style={{ margin: '8px 0 0', fontSize: 13, color: 'var(--ink-muted)' }}>
@@ -228,9 +252,17 @@ export const FestivalPage: React.FC<FestivalPageProps> = ({
             </span>
           </div>
 
-          {data.matches.length > 1 && (
+          <FestivalAlertBar
+            citySlug={activeData.city.slug}
+            cityShortName={activeData.city.short_name}
+            country={activeData.city.country}
+            userEmail={userEmail}
+            sourceRoute={`/${festivalSlug}/${year}/${activeData.city.slug}`}
+          />
+
+          {activeData.matches.length > 1 && (
             <section className="editorial-card" aria-label="Full year observance dates">
-              <h2 className="section-title">All {year} Dates for {data.city.name}</h2>
+              <h2 className="section-title">All {year} Dates for {activeData.city.name}</h2>
               <p style={{ margin: '0 0 10px', fontSize: 13, color: 'var(--ink-muted)' }}>
                 Where Smartha and Vaishnava dates differ, the local column shows the Vaishnava date and Notes lists both.
               </p>
@@ -239,13 +271,13 @@ export const FestivalPage: React.FC<FestivalPageProps> = ({
                   <thead>
                     <tr>
                       <th>Festival / Ekadashi</th>
-                      <th>Local Date ({data.city.short_name})</th>
+                      <th>Local Date ({activeData.city.short_name})</th>
                       <th>India (IST)</th>
                       <th>Notes</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {data.matches.map((m) => (
+                    {activeData.matches.map((m) => (
                       <tr key={m.cycle_uid}>
                         <td><strong>{m.name}</strong></td>
                         <td className="mono-num">{m.date_display}</td>
@@ -275,7 +307,7 @@ export const FestivalPage: React.FC<FestivalPageProps> = ({
                 }}
               >
                 <Share2 size={16} />
-                Share {data.city.short_name} Date Card
+                Share {activeData.city.short_name} Date Card
               </button>
               <a
                 href="/daily?add=1"
@@ -296,7 +328,7 @@ export const FestivalPage: React.FC<FestivalPageProps> = ({
           </section>
 
           {(() => {
-            const sharePageUrl = `${window.location.origin}/${festivalSlug}/${year}/${data.city.slug}`;
+            const sharePageUrl = `${window.location.origin}/${festivalSlug}/${year}/${activeData.city.slug}`;
             const shortLocal = fest.date_display.replace(/,\s*\d{4}$/, '');
             const shortIndia = fest.india_date_display.replace(/,\s*\d{4}$/, '');
             const extraDetail = fest.extra.parana_window
@@ -307,22 +339,24 @@ export const FestivalPage: React.FC<FestivalPageProps> = ({
                   ? ` · Ingress: ${fest.extra.transition_instant}`
                   : '';
             const customShareText = fest.differs_from_india
-              ? `${fest.name} ${year} — ${data.city.name}: ${shortLocal} vs India: ${shortIndia}${extraDetail} ${sharePageUrl}`
-              : `${fest.name} ${year} in ${data.city.name}: ${shortLocal} (matches India)${extraDetail} ${sharePageUrl}`;
+              ? `${fest.name} ${year} — ${activeData.city.name}: ${shortLocal} vs India: ${shortIndia}${extraDetail} ${sharePageUrl}`
+              : fest.has_tradition_split && fest.extra.smartha_date && fest.extra.vaishnava_date
+                ? `${fest.name} ${year} in ${activeData.city.name}: Vaishnava ${shortLocal} (matches India; Smartha ${formatShortIsoDate(fest.extra.smartha_date)})${extraDetail} ${sharePageUrl}`
+                : `${fest.name} ${year} in ${activeData.city.name}: ${shortLocal} (matches India)${extraDetail} ${sharePageUrl}`;
             return (
               <ShareCardModal
                 open={shareOpen}
-                citySlug={data.city.slug}
-                cityLabel={data.city.name}
+                citySlug={activeData.city.slug}
+                cityLabel={activeData.city.name}
                 dateStr={fest.date}
                 dateDisplay={fest.date_display}
                 tithiName={fest.name}
                 rahuKaal=""
                 modalTitle={`${fest.name} ${year} Card`}
-                customCardUrl={`/api/festivals/${year}/${encodeURIComponent(data.city.slug)}/${encodeURIComponent(festivalSlug)}/card.png`}
+                customCardUrl={`/api/festivals/${year}/${encodeURIComponent(activeData.city.slug)}/${encodeURIComponent(festivalSlug)}/card.png`}
                 customSharePageUrl={sharePageUrl}
                 customShareText={customShareText}
-                customDownloadFilename={`${festivalSlug}-${year}-${data.city.slug}.png`}
+                customDownloadFilename={`${festivalSlug}-${year}-${activeData.city.slug}.png`}
                 onClose={() => setShareOpen(false)}
               />
             );

@@ -19,7 +19,7 @@ export const TopNav: React.FC<TopNavProps> = ({
   onOpenAccount,
   onLogout,
 }) => {
-  const { brandName, dailyFoundingPriceUsd } = useBrandConfig();
+  const { brandName } = useBrandConfig();
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const isPanchang =
@@ -66,7 +66,7 @@ export const TopNav: React.FC<TopNavProps> = ({
             onClick={(e) => handleLink(e, '/daily')}
           >
             Family Timing
-            <span className="nav-pack-pill" aria-hidden="true">Family Pack · ${dailyFoundingPriceUsd}/yr</span>
+            <span className="nav-pack-pill" aria-hidden="true">1 Free</span>
           </a>
           <a
             id="nav-manglik"
@@ -154,7 +154,7 @@ export const TopNav: React.FC<TopNavProps> = ({
           onClick={(e) => handleLink(e, '/daily')}
         >
           Family Timing
-          <span className="nav-pack-pill" aria-hidden="true">Family Pack · ${dailyFoundingPriceUsd}/yr</span>
+          <span className="nav-pack-pill" aria-hidden="true">1 Free</span>
         </a>
         <a
           id="nav-mobile-manglik"

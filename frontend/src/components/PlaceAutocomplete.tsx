@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { searchPlaces } from '../lib/api';
 import type { PlaceHit } from '../types/astro';
 
@@ -18,28 +18,85 @@ export const PlaceAutocomplete: React.FC<PlaceAutocompleteProps> = ({
   onSelectPlace,
 }) => {
   const [draftState, setDraftState] = useState<{ base: string; text: string } | null>(null);
-  const [hits, setHits] = useState<PlaceHit[]>([]);
+  const [hitsState, setHitsState] = useState<{ query: string; items: PlaceHit[] }>({ query: '', items: [] });
   const [open, setOpen] = useState(false);
+  const [hint, setHint] = useState('');
+  const searchSeqRef = useRef(0);
+  const isFocusedRef = useRef(false);
+  const wrapperRef = useRef<HTMLDivElement | null>(null);
 
   const displayedValue = draftState && draftState.base === value ? draftState.text : value;
+  const trimmedDisplay = displayedValue.trim();
+  const hits = hitsState.query === trimmedDisplay ? hitsState.items : [];
+  const hasUncommittedDraft = Boolean(draftState && draftState.base === value && draftState.text.trim() !== value.trim());
+
+  const formatHitLabel = (h: PlaceHit) =>
+    h.display_name || `${h.name}${h.state ? `, ${h.state}` : ''}, ${h.country_code}`;
+
+  const selectHit = (h: PlaceHit) => {
+    searchSeqRef.current += 1;
+    setDraftState(null);
+    setHitsState({ query: '', items: [] });
+    setOpen(false);
+    setHint('');
+    onSelectPlace({
+      place_name: formatHitLabel(h),
+      lat: h.lat,
+      lon: h.lon,
+      timezone: h.timezone,
+    });
+  };
 
   const handleChange = (nextVal: string) => {
     setDraftState({ base: value, text: nextVal });
-    if (nextVal.trim().length < 2) {
-      setHits([]);
+    setHint('');
+    const trimmed = nextVal.trim();
+    const seq = ++searchSeqRef.current;
+    if (trimmed.length < 2) {
+      setHitsState({ query: '', items: [] });
       setOpen(false);
       return;
     }
-    searchPlaces(nextVal.trim(), 7)
+    searchPlaces(trimmed, 7)
       .then((res) => {
-        setHits(res);
-        setOpen(res.length > 0);
+        if (searchSeqRef.current !== seq) return;
+        setHitsState({ query: trimmed, items: res });
+        if (isFocusedRef.current) {
+          setOpen(res.length > 0);
+        }
       })
-      .catch(() => setHits([]));
+      .catch(() => {
+        if (searchSeqRef.current !== seq) return;
+        setHitsState({ query: trimmed, items: [] });
+        setOpen(false);
+      });
+  };
+
+  const handleContainerBlur = (e: React.FocusEvent<HTMLDivElement>) => {
+    const nextTarget = e.relatedTarget as Node | null;
+    if (nextTarget && wrapperRef.current?.contains(nextTarget)) {
+      return;
+    }
+    isFocusedRef.current = false;
+    searchSeqRef.current += 1;
+    setOpen(false);
+    if (hasUncommittedDraft && trimmedDisplay.length >= 2) {
+      if (hits.length > 0) {
+        selectHit(hits[0]);
+      } else {
+        setHint('Select a matching city from the dropdown to update coordinates.');
+      }
+    } else {
+      setHint('');
+    }
   };
 
   return (
-    <div className="field-group autocomplete-wrap">
+    <div
+      ref={wrapperRef}
+      className="field-group autocomplete-wrap"
+      onBlur={handleContainerBlur}
+    >
       <label className="field-label" htmlFor={id}>
         {label}
       </label>
@@ -52,30 +109,32 @@ export const PlaceAutocomplete: React.FC<PlaceAutocompleteProps> = ({
         autoComplete="off"
         onChange={(e) => handleChange(e.target.value)}
         onFocus={() => {
+          isFocusedRef.current = true;
           if (hits.length > 0) setOpen(true);
         }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && open && hits.length > 0) {
+            e.preventDefault();
+            selectHit(hits[0]);
+          }
+        }}
       />
+      {hint && (
+        <span style={{ fontSize: 12, color: 'var(--warn-ink)' }} role="status">
+          {hint}
+        </span>
+      )}
       {open && hits.length > 0 && (
         <div className="autocomplete-menu" role="listbox">
           {hits.map((h, i) => {
-            const fullLabel =
-              h.display_name || `${h.name}${h.state ? `, ${h.state}` : ''}, ${h.country_code}`;
+            const fullLabel = formatHitLabel(h);
             return (
               <button
                 key={`${h.lat}-${h.lon}-${i}`}
                 type="button"
                 className="autocomplete-item"
-                onClick={() => {
-                  setDraftState(null);
-                  setHits([]);
-                  setOpen(false);
-                  onSelectPlace({
-                    place_name: fullLabel,
-                    lat: h.lat,
-                    lon: h.lon,
-                    timezone: h.timezone,
-                  });
-                }}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => selectHit(h)}
               >
                 <span>{fullLabel}</span>
                 <span className="metric-label">{h.country_code}</span>

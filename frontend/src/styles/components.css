@@ -242,6 +242,20 @@
   min-width: 0;
 }
 
+.city-chips-row {
+  display: contents;
+}
+
+.city-search-wrap {
+  flex: 1 1 220px;
+}
+
+.city-search-input {
+  min-height: 40px;
+  padding: 7px 12px;
+  font-size: 13.5px;
+}
+
 .city-chip {
   min-height: 38px;
   padding: 6px 12px;
@@ -418,6 +432,78 @@
   background: var(--positive-bg);
   border-color: var(--positive-border);
   color: var(--positive-ink);
+}
+
+.festival-alert-bar--embedded {
+  margin-bottom: 0;
+  border: none;
+  border-top: 1px solid var(--warn-border);
+  border-radius: 0;
+  background: transparent;
+  padding: 12px 0 0;
+}
+
+.split-alert-card {
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-border);
+  border-left: 3px solid var(--warn-ink);
+  border-radius: var(--radius-sm);
+  padding: 14px 18px;
+  margin-bottom: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.split-alert-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.inline-dob-hook {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  margin-bottom: 14px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-hairline);
+  font-size: 13px;
+  color: var(--ink-secondary);
+}
+
+.inline-dob-hook strong {
+  color: var(--ink-primary);
+}
+
+.inline-dob-hook-link {
+  color: var(--accent-vermilion);
+  font-weight: 700;
+  white-space: nowrap;
+  text-decoration: none;
+}
+
+.inline-dob-hook-link:hover {
+  color: var(--accent-vermilion-hover);
+  text-decoration: underline;
+}
+
+.almanac-mobile-share {
+  display: none;
+}
+
+.auth-perks-list {
+  margin: 0 0 14px;
+  padding-left: 18px;
+  font-size: 13px;
+  color: var(--ink-secondary);
+  line-height: 1.5;
 }
 
 .festival-alert-copy {
@@ -1381,12 +1467,6 @@
   max-width: 600px;
 }
 
-.family-spotlight-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
 .spotlight-chip {
   display: inline-flex;
   align-items: center;
@@ -1455,11 +1535,38 @@
   text-decoration: underline;
 }
 
-.family-spotlight-note {
-  font-size: 11.5px;
+.family-spotlight-sublinks {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  font-size: 12.5px;
   color: var(--ink-muted);
   text-align: center;
   line-height: 1.35;
+  max-width: 280px;
+}
+
+.family-spotlight-sublinks .family-spotlight-textlink {
+  min-height: auto;
+  font-size: 12.5px;
+  color: var(--ink-secondary);
+}
+
+.family-spotlight-inline-btn {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.family-spotlight-inline-btn:hover {
+  color: var(--ink-primary);
 }
 
 /* ---------------- Family Pack Option A+ Gates ---------------- */
@@ -1680,6 +1787,83 @@
     justify-content: space-between;
   }
 
+  .panchang-page-header-actions {
+    display: none;
+  }
+
+  .almanac-mobile-share {
+    display: block;
+    margin-top: 14px;
+  }
+
+  .almanac-mobile-share .btn-whatsapp {
+    width: 100%;
+    min-height: 44px;
+  }
+
+  .city-chips {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    gap: 8px;
+  }
+
+  .city-chips-row {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 6px;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+  }
+
+  .city-chips-row::-webkit-scrollbar {
+    display: none;
+  }
+
+  .city-chips-row .city-chip {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    min-height: 44px;
+  }
+
+  .city-search-wrap {
+    flex: 0 0 auto;
+    width: 100%;
+  }
+
+  .city-search-input {
+    min-height: 44px;
+    font-size: 16px;
+  }
+
+  .split-alert-card {
+    padding: 14px;
+  }
+
+  .split-alert-head {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .split-alert-head .btn-secondary {
+    width: 100%;
+    min-height: 44px;
+  }
+
+  .inline-dob-hook {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    padding: 10px 12px;
+  }
+
+  .inline-dob-hook-link {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+  }
+
   .page-header-actions {
     width: 100%;
   }
@@ -1709,17 +1893,19 @@
 
   .festival-alert-controls {
     width: 100%;
+    flex-direction: column;
+    align-items: stretch;
   }
 
   .festival-alert-input {
-    flex: 1 1 auto;
-    width: auto;
+    width: 100%;
     min-width: 0;
     min-height: 44px;
     font-size: 16px;
   }
 
   .festival-alert-btn {
+    width: 100%;
     min-height: 44px;
   }
 
@@ -1734,9 +1920,20 @@
   }
 
   .family-spotlight-actions .btn-primary,
-  .family-spotlight-actions .btn-secondary,
-  .family-spotlight-textlink {
+  .family-spotlight-actions .btn-secondary {
     min-height: 44px;
+  }
+
+  .family-spotlight-sublinks {
+    max-width: none;
+  }
+
+  .family-spotlight-sublinks .family-spotlight-textlink,
+  .family-spotlight-inline-btn {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
   }
 
   .daily-date-gate {

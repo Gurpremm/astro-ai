@@ -58,6 +58,10 @@ export const ManglikPage: React.FC<ManglikPageProps> = ({ user }) => {
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [isSampleResult, setIsSampleResult] = useState(false);
   const [inputsDirty, setInputsDirty] = useState(false);
+  const [lastSubmitted, setLastSubmitted] = useState<{
+    primary: ManglikPersonInput;
+    partner: ManglikPersonInput | null;
+  } | null>(null);
   const waitlistMode = cfg.configLoaded && !cfg.stripeConfigured;
 
   useEffect(() => {
@@ -83,6 +87,10 @@ export const ManglikPage: React.FC<ManglikPageProps> = ({ user }) => {
         setSingleResult(null);
         setIsSampleResult(false);
         setInputsDirty(false);
+        setLastSubmitted({
+          primary: payloadPrimary,
+          partner: { ...q, name: q.name.trim() || 'Partner Chart' },
+        });
       } else {
         trackEvent('manglik_check', '/manglik', '', { is_sample: sample });
         const res = await checkManglik(payloadPrimary);
@@ -90,6 +98,7 @@ export const ManglikPage: React.FC<ManglikPageProps> = ({ user }) => {
         setMatchResult(null);
         setIsSampleResult(sample);
         setInputsDirty(false);
+        setLastSubmitted({ primary: payloadPrimary, partner: null });
       }
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Unable to evaluate birth chart right now.');
@@ -123,6 +132,29 @@ export const ManglikPage: React.FC<ManglikPageProps> = ({ user }) => {
   const activeManglik = activePrimary?.manglik;
   const partnerResult = matchResult?.partner;
   const partnerManglik = partnerResult?.manglik;
+  const primaryDisplayName = String(activePrimary?.meta?.name || 'Primary Chart');
+  const primaryPlace = String(activePrimary?.meta?.place_name || '');
+  const primaryTz = String(activePrimary?.meta?.timezone || '');
+  const primaryTriggeredCount = activeManglik
+    ? activeManglik.cancellation_rules.filter((r) => r.triggered).length
+    : 0;
+  const hasValidCoord = (v: unknown) => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v));
+  const isSamePersonWarning = Boolean(
+    matchResult &&
+      partnerResult &&
+      activePrimary?.meta?.birth_date &&
+      activePrimary?.meta?.birth_date === partnerResult.meta?.birth_date &&
+      String(activePrimary?.meta?.birth_time || '').slice(0, 5) ===
+        String(partnerResult.meta?.birth_time || '').slice(0, 5) &&
+      hasValidCoord(activePrimary?.meta?.lat) &&
+      hasValidCoord(activePrimary?.meta?.lon) &&
+      hasValidCoord(partnerResult?.meta?.lat) &&
+      hasValidCoord(partnerResult?.meta?.lon) &&
+      Math.abs(Number(activePrimary?.meta?.lat) - Number(partnerResult?.meta?.lat)) < 0.05 &&
+      Math.abs(Number(activePrimary?.meta?.lon) - Number(partnerResult?.meta?.lon)) < 0.05
+  );
+  const isMildOrClear = (sev: string) =>
+    sev === 'None' || sev.startsWith('Cancelled') || sev.startsWith('Mild');
   const retroMap: Record<string, boolean> = {};
   for (const g of activePrimary?.d1_tables?.grahas || []) {
     if (g.retrograde) retroMap[g.graha] = true;
@@ -138,7 +170,7 @@ export const ManglikPage: React.FC<ManglikPageProps> = ({ user }) => {
         </div>
         <h1 className="hero-h1">Free Manglik Dosha &amp; Cancellation Second Opinion</h1>
         <p className="hero-subtitle">
-          Many people told they are &ldquo;Manglik&rdquo; have classic cancellation rules active in their chart. Check Mars across Lagna, Moon, and Venus with exact scripture citations.
+          Many people told they are &ldquo;Manglik&rdquo; have classic cancellation rules active in their chart. Check Mars across Lagna, Moon, and Venus using classical Jyotish principles (BPHS, Phaladeepika &amp; Muhurta Chintamani) on your Whole-Sign D1 chart.
         </p>
       </div>
 
@@ -306,13 +338,17 @@ export const ManglikPage: React.FC<ManglikPageProps> = ({ user }) => {
               Inputs changed — click {partnerEnabled ? 'Check Pair Compatibility' : 'Check Manglik Status'} above to recalculate.
             </div>
           )}
-          <section className="manglik-grid" aria-label="Manglik verification verdict">
+          <section
+            className="manglik-grid"
+            style={inputsDirty ? { opacity: 0.55 } : undefined}
+            aria-label="Manglik verification verdict"
+          >
             <div className="editorial-card">
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', marginBottom: 10 }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', marginBottom: 6 }}>
                 <span
                   id="manglik-severity-badge"
                   className={`traffic-badge ${
-                    activeManglik.severity === 'None' || activeManglik.severity === 'Cancelled / Mild'
+                    isMildOrClear(activeManglik.severity)
                       ? 'traffic-badge--green'
                       : activeManglik.severity === 'Moderate'
                         ? 'traffic-badge--amber'
@@ -330,6 +366,12 @@ export const ManglikPage: React.FC<ManglikPageProps> = ({ user }) => {
                   Mars: <strong>{activeManglik.placements.mars_sign}</strong>
                 </span>
               </div>
+              {(primaryPlace || primaryTz) && (
+                <div className="metric-sub" style={{ marginBottom: 10, fontSize: 12.5, color: 'var(--ink-muted)' }}>
+                  Resolved: <strong>{primaryPlace || '—'}</strong>
+                  {primaryTz ? ` (${primaryTz})` : ''}
+                </div>
+              )}
 
               <h2 className="section-title" style={{ marginBottom: 6 }}>
                 {activeManglik.verdict_headline}
@@ -372,6 +414,17 @@ export const ManglikPage: React.FC<ManglikPageProps> = ({ user }) => {
                 </div>
               )}
 
+              {isSamePersonWarning && (
+                <div id="manglik-same-person-warning" className="alert-banner" role="alert" style={{ marginBottom: 12 }}>
+                  <div>
+                    <strong>Same birth details entered for both charts.</strong>
+                    <p style={{ margin: '2px 0 0', fontSize: 13 }}>
+                      Replace Partner 2&apos;s date, time, or place to evaluate a real pair compatibility balance.
+                    </p>
+                  </div>
+                </div>
+              )}
+
               {matchResult?.comparison && (
                 <div
                   className={matchResult.comparison.balanced ? 'info-banner' : 'alert-banner'}
@@ -387,6 +440,8 @@ export const ManglikPage: React.FC<ManglikPageProps> = ({ user }) => {
               {partnerResult && partnerManglik && (() => {
                 const p2Triggered = partnerManglik.cancellation_rules.filter((r) => r.triggered);
                 const p2Name = String(partnerResult.meta?.name || 'Partner Chart');
+                const p2Place = String(partnerResult.meta?.place_name || '');
+                const p2Tz = String(partnerResult.meta?.timezone || '');
                 return (
                   <div
                     id="manglik-partner-summary"
@@ -402,7 +457,7 @@ export const ManglikPage: React.FC<ManglikPageProps> = ({ user }) => {
                       <span className="metric-label">Partner 2 · {p2Name}</span>
                       <span
                         className={`traffic-badge ${
-                          partnerManglik.severity === 'None' || partnerManglik.severity === 'Cancelled / Mild'
+                          isMildOrClear(partnerManglik.severity)
                             ? 'traffic-badge--green'
                             : partnerManglik.severity === 'Moderate'
                               ? 'traffic-badge--amber'
@@ -412,12 +467,18 @@ export const ManglikPage: React.FC<ManglikPageProps> = ({ user }) => {
                         {partnerManglik.severity}
                       </span>
                     </div>
-                    <div className="metric-sub" style={{ marginBottom: 6 }}>
+                    <div className="metric-sub" style={{ marginBottom: 4 }}>
                       Ascendant (Lagna):{' '}
                       <strong>{partnerManglik.placements.lagna_sign || partnerResult.vargas.D1.lagna_rashi}</strong>
                       {' · '}
                       Mars: <strong>{partnerManglik.placements.mars_sign}</strong>
                     </div>
+                    {(p2Place || p2Tz) && (
+                      <div className="metric-sub" style={{ marginBottom: 6, fontSize: 12, color: 'var(--ink-muted)' }}>
+                        Resolved: <strong>{p2Place || '—'}</strong>
+                        {p2Tz ? ` (${p2Tz})` : ''}
+                      </div>
+                    )}
                     <div style={{ fontSize: 13.5, fontWeight: 600, marginBottom: 6 }}>
                       {partnerManglik.verdict_headline}
                     </div>
@@ -431,8 +492,12 @@ export const ManglikPage: React.FC<ManglikPageProps> = ({ user }) => {
                     </div>
                     <div style={{ fontSize: 12.5, color: 'var(--ink-muted)' }}>
                       {p2Triggered.length > 0
-                        ? `Active exemptions (${p2Triggered.length}): ${p2Triggered.map((r) => r.title).join('; ')}`
-                        : 'Active exemptions: None triggered (0 of 9 classical rules).'}
+                        ? `Active exemptions (${p2Triggered.length} of 9): ${p2Triggered.map((r) => r.title).join('; ')}`
+                        : partnerManglik.severity === 'Mild (Moon-2nd Only)'
+                          ? '0 of 9 cancellation rules triggered — none needed (clear from Lagna, mild 2nd-from-Moon only).'
+                          : !partnerManglik.present
+                            ? '0 of 9 cancellation rules triggered — none needed (chart is clear).'
+                            : 'Active exemptions: None triggered (0 of 9 classical rules).'}
                     </div>
                     {partnerManglik.regional_note && (
                       <div style={{ fontSize: 12.5, color: 'var(--ink-secondary)', marginTop: 6 }}>
@@ -443,7 +508,22 @@ export const ManglikPage: React.FC<ManglikPageProps> = ({ user }) => {
                 );
               })()}
 
-              <h3 style={{ fontSize: 18, marginBottom: 8 }}>9 Classical Cancellation Rules Evaluated</h3>
+              <h3 style={{ fontSize: 18, marginBottom: 4 }}>
+                {matchResult
+                  ? primaryDisplayName && primaryDisplayName !== 'Primary Chart'
+                    ? `Primary Chart (${primaryDisplayName}) — 9 Classical Cancellation Rules Evaluated`
+                    : 'Primary Chart — 9 Classical Cancellation Rules Evaluated'
+                  : '9 Classical Cancellation Rules Evaluated'}
+              </h3>
+              <p style={{ margin: '0 0 8px', fontSize: 13, color: 'var(--ink-muted)' }}>
+                {primaryTriggeredCount > 0
+                  ? `${primaryTriggeredCount} of 9 cancellation rules triggered.`
+                  : activeManglik.severity === 'Mild (Moon-2nd Only)'
+                    ? '0 of 9 cancellation rules triggered — none needed because Mars is already clear from Lagna (mild 2nd-from-Moon placement only).'
+                    : !activeManglik.present
+                      ? '0 of 9 cancellation rules triggered — none needed because this chart is clear from both Lagna and Moon.'
+                      : '0 of 9 cancellation rules triggered.'}
+              </p>
               <ul className="rule-list">
                 {activeManglik.cancellation_rules.map((r) => (
                   <li
@@ -455,7 +535,7 @@ export const ManglikPage: React.FC<ManglikPageProps> = ({ user }) => {
                         {r.triggered && <CheckCircle2 size={14} style={{ display: 'inline', marginRight: 5 }} />}
                         {r.title}
                       </strong>
-                      <span className="metric-label">
+                      <span className="metric-label" style={{ whiteSpace: 'nowrap', flexShrink: 0 }}>
                         {r.triggered ? 'ACTIVE EXEMPTION' : 'Not triggered'}
                       </span>
                     </div>
@@ -528,7 +608,7 @@ export const ManglikPage: React.FC<ManglikPageProps> = ({ user }) => {
                 <div className="eyebrow-row">Shareable Family Report · ${cfg.manglikPriceUsd} One-Time</div>
                 <h2 className="section-title">Download the ~6-Page Manglik Second Opinion PDF</h2>
                 <p style={{ margin: 0, color: 'var(--ink-secondary)', fontSize: 14.5 }}>
-                  Includes Lagna/Moon/Venus chart diagrams, all 9 Sanskrit rule citations, Navamsha D9 Mars/Venus dignity, active Dasha context, and calm family talking points —{' '}
+                  Includes Lagna/Moon/Venus chart diagrams, all 9 classical cancellation rules, Navamsha D9 Mars/Venus dignity, active Dasha context, and calm family talking points —{' '}
                   {waitlistMode
                     ? 'early access (no card today) with a 30-day refund guarantee once billing opens.'
                     : 'backed by our 30-day full refund guarantee.'}
@@ -539,6 +619,7 @@ export const ManglikPage: React.FC<ManglikPageProps> = ({ user }) => {
                 id="btn-buy-manglik-pdf"
                 type="button"
                 className="btn-primary"
+                disabled={inputsDirty}
                 onClick={() => {
                   trackEvent('paywall_open', '/manglik', '', {
                     product_code: 'manglik_pdf',
@@ -548,9 +629,11 @@ export const ManglikPage: React.FC<ManglikPageProps> = ({ user }) => {
                 }}
               >
                 <FileText size={16} />
-                {waitlistMode
-                  ? `Reserve Second Opinion PDF — $${cfg.manglikPriceUsd}`
-                  : `Get Second Opinion PDF — $${cfg.manglikPriceUsd}`}
+                {inputsDirty
+                  ? 'Recalculate above to update PDF'
+                  : waitlistMode
+                    ? `Reserve Second Opinion PDF — $${cfg.manglikPriceUsd}`
+                    : `Get Second Opinion PDF — $${cfg.manglikPriceUsd}`}
               </button>
             </div>
           </section>
@@ -560,8 +643,8 @@ export const ManglikPage: React.FC<ManglikPageProps> = ({ user }) => {
             productCode="manglik_pdf"
             defaultEmail={user?.email || ''}
             manglikPayload={{
-              primary: { ...primary, name: primary.name.trim() || 'Primary Chart' },
-              partner: partnerEnabled ? { ...partner, name: partner.name.trim() || 'Partner Chart' } : null,
+              primary: lastSubmitted?.primary || { ...primary, name: primary.name.trim() || 'Primary Chart' },
+              partner: lastSubmitted ? lastSubmitted.partner : null,
               chart_style: chartStyle,
               language: 'english',
             }}

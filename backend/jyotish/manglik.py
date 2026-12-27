@@ -160,9 +160,14 @@ def analyze_manglik(
     if mangal_present:
         if only_chandra_2nd and triggered_rule_count == 0:
             cancellations.append("Clear from Lagna; mild Chandra-2nd placement only")
-        severity = "Cancelled / Mild" if (triggered_rule_count > 0 or only_chandra_2nd) else (
-            "High" if (from_lagna and from_moon) else "Moderate"
-        )
+        if triggered_rule_count > 0:
+            severity = "Cancelled / Mild"
+        elif only_chandra_2nd:
+            severity = "Mild (Moon-2nd Only)"
+        elif from_lagna and from_moon:
+            severity = "High"
+        else:
+            severity = "Moderate"
         if from_lagna:
             details_str = f"Mars in house {mars_h_lagna} from Lagna, house {mars_h_moon} from Moon, house {mars_h_venus} from Venus."
         else:

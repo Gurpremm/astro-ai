@@ -206,7 +206,7 @@ export const PanchangPage: React.FC<PanchangPageProps> = ({
               Daily Tithi, Nakshatra, and Rahu Kaal in local time.
             </p>
           </div>
-          <div className="page-header-actions">
+          <div className="page-header-actions panchang-page-header-actions">
             <button
               id="btn-share-whatsapp"
               type="button"
@@ -355,6 +355,26 @@ export const PanchangPage: React.FC<PanchangPageProps> = ({
           <section className="editorial-card" aria-label="Today's Solar Timeline and 5 Vedic Limbs">
             <SolarTimeline data={data} />
 
+            <div className="inline-dob-hook">
+              <span>
+                Is <strong>{n0?.name || 'today'}</strong> Green, Amber, or Red for your birth star?
+              </span>
+              <a
+                id="link-inline-dob-hook"
+                href="/daily?add=1"
+                className="inline-dob-hook-link"
+                onClick={(e) => {
+                  e.preventDefault();
+                  trackEvent('cta_click', window.location.pathname, customPlace ? 'custom_coords' : citySlug, {
+                    target: 'inline_timeline_dob_hook',
+                  });
+                  navigateTo('/daily?add=1');
+                }}
+              >
+                Check 1 DOB free →
+              </a>
+            </div>
+
             <div className="sun-strip">
               <div className="metric-cell">
                 <span className="metric-label">Sunrise</span>
@@ -427,54 +447,76 @@ export const PanchangPage: React.FC<PanchangPageProps> = ({
                 <div className="metric-sub">Sign Lord: {m0?.lord}</div>
               </div>
             </div>
-          </section>
 
-          <FamilyPackSpotlight
-            citySlug={customPlace ? 'custom_coords' : citySlug}
-            cityShortName={activeCityShort}
-            userEmail={userEmail}
-            isFoundingMember={isFoundingMember}
-          />
-
-          {featuredFestival && (
-            <section className="alert-banner" aria-label="Upcoming festival and date alert">
-              <div>
-                <p className="alert-banner-title">
-                  <Calendar size={15} style={{ display: 'inline', marginRight: 6 }} />
-                  Upcoming: {featuredFestival.name} — {featuredFestival.date_display}
-                </p>
-                <p className="alert-banner-copy">
-                  {featuredFestival.split_note ||
-                    `Observed on ${featuredFestival.date_display} in ${data.city_label} (India IST: ${featuredFestival.india_date_display}).`}
-                </p>
-              </div>
-              <a
-                id="link-featured-festival"
-                className="btn-secondary"
-                href={`/${featuredFestival.slug}/${featuredFestival.date.slice(0, 4)}/${effectiveSlugForLinks}`}
-                onClick={(e) => {
-                  e.preventDefault();
-                  trackEvent('cta_click', window.location.pathname, customPlace ? 'custom_coords' : citySlug, {
-                    target: 'featured_festival_banner',
-                    festival: featuredFestival.slug,
+            <div className="almanac-mobile-share">
+              <button
+                id="btn-share-whatsapp-mobile"
+                type="button"
+                className="btn-whatsapp"
+                disabled={!data || loading}
+                onClick={() => {
+                  trackEvent('share_modal_open', window.location.pathname, customPlace ? 'custom_coords' : citySlug, {
+                    surface: 'panchang_almanac_mobile',
                   });
-                  navigateTo(
-                    `/${featuredFestival.slug}/${featuredFestival.date.slice(0, 4)}/${effectiveSlugForLinks}`
-                  );
+                  setShareOpen(true);
                 }}
               >
-                US vs India Breakdown
-              </a>
-            </section>
-          )}
+                <Share2 size={16} />
+                Share on WhatsApp
+              </button>
+            </div>
+          </section>
 
-          {!customPlace && (
-            <FestivalAlertBar
-              citySlug={citySlug}
-              cityShortName={activeCityShort}
-              country={activeCityCountry}
-              userEmail={userEmail}
-            />
+          {featuredFestival ? (
+            <section className="split-alert-card" aria-label="Upcoming festival and free alerts">
+              <div className="split-alert-head">
+                <div>
+                  <p className="alert-banner-title">
+                    <Calendar size={15} style={{ display: 'inline', marginRight: 6 }} />
+                    Upcoming: {featuredFestival.name} — {featuredFestival.date_display}
+                  </p>
+                  <p className="alert-banner-copy">
+                    {featuredFestival.split_note ||
+                      `Observed on ${featuredFestival.date_display} in ${data.city_label} (India IST: ${featuredFestival.india_date_display}).`}
+                  </p>
+                </div>
+                <a
+                  id="link-featured-festival"
+                  className="btn-secondary"
+                  href={`/${featuredFestival.slug}/${featuredFestival.date.slice(0, 4)}/${effectiveSlugForLinks}`}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    trackEvent('cta_click', window.location.pathname, customPlace ? 'custom_coords' : citySlug, {
+                      target: 'featured_festival_banner',
+                      festival: featuredFestival.slug,
+                    });
+                    navigateTo(
+                      `/${featuredFestival.slug}/${featuredFestival.date.slice(0, 4)}/${effectiveSlugForLinks}`
+                    );
+                  }}
+                >
+                  US vs India Breakdown
+                </a>
+              </div>
+              {!customPlace && (
+                <FestivalAlertBar
+                  embedded
+                  citySlug={citySlug}
+                  cityShortName={activeCityShort}
+                  country={activeCityCountry}
+                  userEmail={userEmail}
+                />
+              )}
+            </section>
+          ) : (
+            !customPlace && (
+              <FestivalAlertBar
+                citySlug={citySlug}
+                cityShortName={activeCityShort}
+                country={activeCityCountry}
+                userEmail={userEmail}
+              />
+            )
           )}
 
           <section className="window-grid" aria-label="Auspicious and caution timing windows">
@@ -530,6 +572,13 @@ export const PanchangPage: React.FC<PanchangPageProps> = ({
               </div>
             </div>
           </section>
+
+          <FamilyPackSpotlight
+            citySlug={customPlace ? 'custom_coords' : citySlug}
+            cityShortName={activeCityShort}
+            userEmail={userEmail}
+            isFoundingMember={isFoundingMember}
+          />
 
           <section className="editorial-card editorial-card--subtle" aria-label="24 planetary horas">
             <div className="btn-row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>

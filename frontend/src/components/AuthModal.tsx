@@ -64,6 +64,11 @@ const AuthModalInner: React.FC<Omit<AuthModalProps, 'open'>> = ({
 
   const handleRequestSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    const clean = email.trim();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(clean)) {
+      setError('Enter a valid email address.');
+      return;
+    }
     void sendCode();
   };
 
@@ -114,7 +119,7 @@ const AuthModalInner: React.FC<Omit<AuthModalProps, 'open'>> = ({
           </button>
         </div>
 
-        <p style={{ color: 'var(--ink-secondary)', marginTop: 0, fontSize: 14 }}>
+        <p style={{ color: 'var(--ink-secondary)', marginTop: 0, marginBottom: 10, fontSize: 14 }}>
           No passwords required. Enter your email to receive both a 6-digit code and a one-click sign-in link (new accounts are created automatically).
         </p>
 
@@ -204,7 +209,12 @@ const AuthModalInner: React.FC<Omit<AuthModalProps, 'open'>> = ({
             </div>
           </div>
         ) : (
-          <form onSubmit={handleRequestSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <form noValidate onSubmit={handleRequestSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <ul className="auth-perks-list" aria-label="Included with a free account" style={{ marginBottom: 0 }}>
+              <li>Save your home city across devices</li>
+              <li>Keep your free birth chart ready for daily timing</li>
+              <li>Optional daily timing brief preferences</li>
+            </ul>
             <div className="field-group">
               <label className="field-label" htmlFor="input-auth-email">
                 Email address
@@ -212,15 +222,18 @@ const AuthModalInner: React.FC<Omit<AuthModalProps, 'open'>> = ({
               <input
                 id="input-auth-email"
                 type="email"
-                required
                 className="text-input"
                 placeholder="you@example.com"
+                aria-invalid={Boolean(error)}
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  if (error) setError('');
+                }}
               />
             </div>
 
-            {error && <div className="error-banner" style={{ margin: 0 }}>{error}</div>}
+            {error && <div className="error-banner" role="alert" style={{ margin: 0 }}>{error}</div>}
 
             <button id="btn-send-magic-link" type="submit" className="btn-primary" disabled={busy}>
               <Mail size={16} />

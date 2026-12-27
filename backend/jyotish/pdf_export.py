@@ -907,7 +907,11 @@ def build_manglik_second_opinion_pdf(
         )
     )
 
-    sev_color = COL_POSITIVE if analysis["severity"] in ("None", "Cancelled / Mild") else COL_DANGER
+    sev_color = (
+        COL_POSITIVE
+        if analysis["severity"] in ("None", "Cancelled / Mild", "Mild (Moon-2nd Only)")
+        else COL_DANGER
+    )
     verdict_tbl = Table(
         [[
             Paragraph(

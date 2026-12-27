@@ -14,7 +14,7 @@ from .ephemeris import (
     datetime_to_jd_ut,
     get_ephemeris_backend,
 )
-from .panchang import HINDU_MONTHS, compute_day_panchang
+from .panchang import _resolve_amanta_lunar_month, compute_day_panchang
 
 TARABALA_CYCLE: dict[int, tuple[str, str, int]] = {
     1: ("Janma", "Mixed / Reflective", 0),
@@ -64,9 +64,10 @@ def _compute_natal_fields_cached(
     nak_idx = min(int(norm_deg(moon_lon) // (360.0 / 27.0)), 26)
     diff = norm_deg(moon_lon - sun_lon)
     tithi_idx = min(int(diff // 12.0), 29)
-    sun_rashi = int(norm_deg(sun_lon) // 30.0) % 12
-    approx_masa = HINDU_MONTHS[(sun_rashi + 1) % 12]
-    return moon_rashi, nak_idx, (tithi_idx % 15) + 1, ("Shukla" if tithi_idx < 15 else "Krishna"), approx_masa
+    _, amanta_masa, _ = _resolve_amanta_lunar_month(
+        jd_ut, tithi_idx, sun_lon, moon_lon, ayanamsha, backend
+    )
+    return moon_rashi, nak_idx, (tithi_idx % 15) + 1, ("Shukla" if tithi_idx < 15 else "Krishna"), amanta_masa
 
 
 def extract_natal_timing_profile(member: dict[str, Any], *, backend: str | None = None) -> dict[str, Any]:
@@ -95,7 +96,7 @@ def extract_natal_timing_profile(member: dict[str, Any], *, backend: str | None 
     ayanamsha = str(member.get("ayanamsha") or "lahiri").strip().lower()
     selected_backend = get_ephemeris_backend(backend)
 
-    moon_rashi, nak_idx, birth_tithi_num, birth_paksha, approx_masa = _compute_natal_fields_cached(
+    moon_rashi, nak_idx, birth_tithi_num, birth_paksha, amanta_masa = _compute_natal_fields_cached(
         birth_date, birth_time, tz_name, ayanamsha, selected_backend
     )
 
@@ -109,7 +110,7 @@ def extract_natal_timing_profile(member: dict[str, Any], *, backend: str | None 
         "natal_nakshatra": NAKSHATRAS[nak_idx]["name"],
         "birth_tithi_number": birth_tithi_num,
         "birth_paksha": birth_paksha,
-        "birth_lunar_month": approx_masa,
+        "birth_lunar_month": amanta_masa,
     }
 
 

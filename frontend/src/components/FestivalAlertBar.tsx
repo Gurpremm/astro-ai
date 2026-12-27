@@ -9,6 +9,8 @@ interface FestivalAlertBarProps {
   cityShortName: string;
   country?: string;
   userEmail?: string;
+  embedded?: boolean;
+  sourceRoute?: string;
 }
 
 function readSavedCities(): string[] {
@@ -35,6 +37,8 @@ export const FestivalAlertBar: React.FC<FestivalAlertBarProps> = ({
   cityShortName,
   country = 'US',
   userEmail = '',
+  embedded = false,
+  sourceRoute,
 }) => {
   const [emailDraft, setEmailDraft] = useState<string | null>(null);
   const [pendingSlugs, setPendingSlugs] = useState<string[]>([]);
@@ -60,7 +64,7 @@ export const FestivalAlertBar: React.FC<FestivalAlertBarProps> = ({
       product_code: 'festival_alerts',
       email: clean,
       billing_country: country || 'US',
-      source_route: `/panchang/${targetSlug}`,
+      source_route: sourceRoute || `/panchang/${targetSlug}`,
     })
       .then(() => {
         markCitySaved(targetSlug);
@@ -79,7 +83,10 @@ export const FestivalAlertBar: React.FC<FestivalAlertBarProps> = ({
 
   if (alreadyJoined) {
     return (
-      <div className="festival-alert-bar festival-alert-bar--done" role="status">
+      <div
+        className={`festival-alert-bar festival-alert-bar--done${embedded ? ' festival-alert-bar--embedded' : ''}`}
+        role="status"
+      >
         <Check size={15} style={{ color: 'var(--positive-ink)', flexShrink: 0 }} />
         <span>
           Festival alerts saved for <strong>{cityShortName}</strong> — we&apos;ll send a brief heads-up before Ekadashi &amp; India date splits.
@@ -89,7 +96,12 @@ export const FestivalAlertBar: React.FC<FestivalAlertBarProps> = ({
   }
 
   return (
-    <form noValidate className="festival-alert-bar" onSubmit={handleSubmit} aria-label="Free festival date alerts">
+    <form
+      noValidate
+      className={`festival-alert-bar${embedded ? ' festival-alert-bar--embedded' : ''}`}
+      onSubmit={handleSubmit}
+      aria-label="Free festival date alerts"
+    >
       <div className="festival-alert-copy">
         <Bell size={15} style={{ color: 'var(--accent-brass)', flexShrink: 0 }} />
         <div>
@@ -106,7 +118,7 @@ export const FestivalAlertBar: React.FC<FestivalAlertBarProps> = ({
           id="input-festival-alert-email"
           type="email"
           className="text-input festival-alert-input"
-          placeholder="you@example.com"
+          placeholder="Email address"
           autoComplete="email"
           aria-label="Email for festival date alerts"
           aria-invalid={Boolean(error)}
@@ -122,7 +134,7 @@ export const FestivalAlertBar: React.FC<FestivalAlertBarProps> = ({
           className="btn-secondary festival-alert-btn"
           disabled={submitting}
         >
-          {submitting ? 'Saving…' : 'Notify me'}
+          {submitting ? 'Saving…' : `Send ${cityShortName} alerts`}
         </button>
       </div>
       {error && (

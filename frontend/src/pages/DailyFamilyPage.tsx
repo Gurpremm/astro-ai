@@ -8,6 +8,7 @@ import { TrafficLightBadge } from '../components/TrafficLightBadge';
 import { useBrandConfig } from '../config/brand';
 import { trackEvent } from '../lib/analytics';
 import { formatOrdinal, normalizeTimingScore } from '../lib/format';
+import { getSavedGuestCitySlug, saveGuestCitySlug } from '../lib/panchangCache';
 import {
   ApiError,
   computeFamilyTiming,
@@ -106,7 +107,9 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
   onOpenAuth,
 }) => {
   const cfg = useBrandConfig();
-  const [citySlug, setCitySlug] = useState(user?.home_city_slug || 'bay-area');
+  const [citySlug, setCitySlug] = useState(
+    () => user?.home_city_slug || getSavedGuestCitySlug(cities.map((c) => c.slug)) || 'bay-area'
+  );
   const [citySyncedForUser, setCitySyncedForUser] = useState<string | null>(null);
   const effectiveCitySlug =
     user?.home_city_slug && citySyncedForUser !== user.id ? user.home_city_slug : citySlug;
@@ -248,7 +251,7 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
 
     (async () => {
       try {
-        const existingRes = await fetchMyFamily(user.home_city_slug || citySlug, syncDate);
+        const existingRes = await fetchMyFamily(user.home_city_slug || effectiveCitySlug, syncDate);
         const existingKeys = new Set(existingRes.profiles.map((p) => dedupeKey(p)));
         let slotsLeft = Math.max(0, (user.founding_member_active ? 5 : 1) - existingRes.profiles.length);
         const remaining: DailyMemberInput[] = [];
@@ -286,7 +289,7 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
         if (!active) return;
 
         if (syncedCount > 0) {
-          const refreshed = await fetchMyFamily(user.home_city_slug || citySlug, syncDate);
+          const refreshed = await fetchMyFamily(user.home_city_slug || effectiveCitySlug, syncDate);
           if (!active) return;
           setMembers(refreshed.profiles);
           setAccountProfileCount(refreshed.profiles.length);
@@ -316,7 +319,7 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
     }
     let active = true;
     const reqDate = user.founding_member_active ? dateStr || undefined : undefined;
-    fetchMyFamily(citySlug, reqDate)
+    fetchMyFamily(effectiveCitySlug, reqDate)
       .then((res) => {
         if (!active) return;
         setError('');
@@ -332,7 +335,7 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
     return () => {
       active = false;
     };
-  }, [user, citySlug, dateStr]);
+  }, [user, effectiveCitySlug, dateStr]);
 
   // Auto-load 4-person sample demo once when arriving via /daily?demo=1 as a guest with no saved members.
   // Sets ref and strips query INSIDE the timer callback so React StrictMode's simulated unmount retries cleanly.
@@ -350,8 +353,8 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
       setShowForm(false);
       setLoading(true);
       setExplanations({});
-      trackEvent('sample_family_load', '/daily', citySlug);
-      fetchSampleFamily(citySlug, dateStr || undefined)
+      trackEvent('sample_family_load', '/daily', effectiveCitySlug);
+      fetchSampleFamily(effectiveCitySlug, dateStr || undefined)
         .then((res) => {
           if (!mountedRef.current) return;
           window.history.replaceState({}, '', '/daily');
@@ -412,9 +415,9 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
     setShowForm(false);
     setLoading(true);
     setExplanations({});
-    trackEvent('sample_family_load', '/daily', citySlug);
+    trackEvent('sample_family_load', '/daily', effectiveCitySlug);
     try {
-      const res = await fetchSampleFamily(citySlug, dateStr || undefined);
+      const res = await fetchSampleFamily(effectiveCitySlug, dateStr || undefined);
       setMembers(res.sample_profiles);
       setTiming(res.timing);
       if (!dateStr) setDateStr(res.timing.date);
@@ -479,7 +482,7 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
         } else {
           await saveFamilyProfile(payload);
         }
-        const refreshed = await fetchMyFamily(citySlug, isFounding ? dateStr || undefined : undefined);
+        const refreshed = await fetchMyFamily(effectiveCitySlug, isFounding ? dateStr || undefined : undefined);
         setMembers(refreshed.profiles);
         setAccountProfileCount(refreshed.profiles.length);
         setTiming(refreshed.timing);
@@ -520,7 +523,7 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
       writeGuestStorage(updatedList);
       trackEvent('daily_dob_submit', '/daily', effectiveCitySlug, { action: 'edit', signed_in: false });
       resetForm();
-      await refreshGuestTiming(updatedList, citySlug);
+      await refreshGuestTiming(updatedList, effectiveCitySlug);
       return;
     }
 
@@ -533,7 +536,7 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
     writeGuestStorage(nextList);
     trackEvent('daily_dob_submit', '/daily', effectiveCitySlug, { action: 'create', signed_in: false });
     resetForm();
-    await refreshGuestTiming(nextList, citySlug);
+    await refreshGuestTiming(nextList, effectiveCitySlug);
   };
 
   const handleRemoveMember = async (memberId: string) => {
@@ -541,7 +544,7 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
     if (user && !memberId.startsWith('sample-') && !memberId.startsWith('guest-')) {
       try {
         await deleteFamilyProfile(memberId);
-        const refreshed = await fetchMyFamily(citySlug, isFounding ? dateStr || undefined : undefined);
+        const refreshed = await fetchMyFamily(effectiveCitySlug, isFounding ? dateStr || undefined : undefined);
         setMembers(refreshed.profiles);
         setAccountProfileCount(refreshed.profiles.length);
         setTiming(refreshed.timing);
@@ -553,7 +556,7 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
     const nextList = members.filter((m, idx) => (m.id || `member-${idx}`) !== memberId);
     setMembers(nextList);
     if (!user) writeGuestStorage(nextList);
-    await refreshGuestTiming(nextList, citySlug, isSampleView ? dateStr || undefined : undefined);
+    await refreshGuestTiming(nextList, effectiveCitySlug, isSampleView ? dateStr || undefined : undefined);
   };
 
   const handleExplainMember = async (
@@ -563,7 +566,7 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
     status: string
   ) => {
     setExplanations((prev) => ({ ...prev, [memberId]: { text: prev[memberId]?.text || '', loading: true } }));
-    trackEvent('daily_explain_click', '/daily', citySlug, { status });
+    trackEvent('daily_explain_click', '/daily', effectiveCitySlug, { status });
     try {
       const res = await explainDailyTiming({
         facts,
@@ -576,7 +579,7 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
     }
   };
 
-  const activeCityName = timing?.city_label || cities.find((c) => c.slug === citySlug)?.name || 'Bay Area, CA';
+  const activeCityName = timing?.city_label || cities.find((c) => c.slug === effectiveCitySlug)?.name || 'Bay Area, CA';
 
   useEffect(() => {
     document.title = `Family Daily Timing — ${activeCityName} | ${cfg.brandName}`;
@@ -586,13 +589,13 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
     setError('');
     if (user) {
       if (dateStr !== '') {
-        // Clearing dateStr triggers the [user, citySlug, dateStr] effect once (avoiding double fetch).
+        // Clearing dateStr triggers the [user, effectiveCitySlug, dateStr] effect once (avoiding double fetch).
         setDateStr('');
         return;
       }
       setLoading(true);
       try {
-        const refreshed = await fetchMyFamily(citySlug, undefined);
+        const refreshed = await fetchMyFamily(effectiveCitySlug, undefined);
         setMembers(refreshed.profiles);
         setAccountProfileCount(refreshed.profiles.length);
         setTiming(refreshed.timing);
@@ -607,7 +610,7 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
     setDateStr('');
     const stored = readGuestStorage().slice(0, 1);
     setMembers(stored);
-    await refreshGuestTiming(stored, citySlug);
+    await refreshGuestTiming(stored, effectiveCitySlug);
   };
 
   return (
@@ -656,9 +659,13 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
           onSelectCitySlug={(slug) => {
             trackEvent('city_switch', '/daily', slug);
             setCitySlug(slug);
-            if (user?.id) setCitySyncedForUser(user.id);
+            if (user?.id) {
+              setCitySyncedForUser(user.id);
+            } else {
+              saveGuestCitySlug(slug);
+            }
             if (!user && members.length > 0) {
-              void refreshGuestTiming(members, slug, dateStr || undefined);
+              void refreshGuestTiming(members, slug, isSampleView ? dateStr || undefined : undefined);
             }
           }}
         />
@@ -684,7 +691,7 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
               const yr = Number(val.slice(0, 4));
               if (yr < 1900 || yr > 2100) return;
               if ((!user || isSampleView) && members.length > 0) {
-                void refreshGuestTiming(members, citySlug, val);
+                void refreshGuestTiming(members, effectiveCitySlug, val);
               }
             }}
           />

@@ -26,9 +26,15 @@ interface PanchangPageProps {
   cities: FlagshipCity[];
   initialCitySlug: string;
   userEmail?: string;
+  isFoundingMember?: boolean;
 }
 
-export const PanchangPage: React.FC<PanchangPageProps> = ({ cities, initialCitySlug, userEmail }) => {
+export const PanchangPage: React.FC<PanchangPageProps> = ({
+  cities,
+  initialCitySlug,
+  userEmail,
+  isFoundingMember = false,
+}) => {
   const normalizedRouteCity = initialCitySlug || 'bay-area';
   const [customState, setCustomState] = useState<{
     routeCity: string;
@@ -374,7 +380,11 @@ export const PanchangPage: React.FC<PanchangPageProps> = ({ cities, initialCityS
             </div>
           </section>
 
-          <FamilyPackSpotlight cityShortName={activeCityShort} />
+          <FamilyPackSpotlight
+            cityShortName={activeCityShort}
+            userEmail={userEmail}
+            isFoundingMember={isFoundingMember}
+          />
 
           {featuredFestival && (
             <section className="alert-banner" aria-label="Upcoming festival and date alert">

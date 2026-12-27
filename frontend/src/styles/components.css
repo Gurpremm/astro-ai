@@ -1430,6 +1430,31 @@
   width: 100%;
 }
 
+.family-spotlight-textlink {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 36px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-secondary);
+  text-decoration: none;
+  transition: color 0.14s ease;
+}
+
+.family-spotlight-textlink:hover {
+  color: var(--ink-primary);
+  text-decoration: underline;
+}
+
+.family-spotlight-note {
+  font-size: 11.5px;
+  color: var(--ink-muted);
+  text-align: center;
+  line-height: 1.35;
+}
+
 /* ---------------- Footer ---------------- */
 
 .site-footer {
@@ -1472,8 +1497,8 @@
   text-align: left;
 }
 
-/* Hide secondary nav badge on tablet widths so 3 nav tabs never crowd */
-@media (max-width: 900px) {
+/* Hide secondary nav badge on tablet / narrow desktop widths so 3 nav tabs never crowd */
+@media (max-width: 1040px) {
   .nav-links .nav-pack-pill {
     display: none;
   }
@@ -1546,9 +1571,14 @@
     justify-content: space-between;
   }
 
-  .page-header-actions,
-  .page-header-actions .btn-whatsapp {
+  .page-header-actions {
     width: 100%;
+  }
+
+  .page-header-actions .btn-whatsapp,
+  .page-header-actions .btn-primary {
+    width: 100%;
+    min-height: 44px;
   }
 
   .week-strip {
@@ -1595,7 +1625,8 @@
   }
 
   .family-spotlight-actions .btn-primary,
-  .family-spotlight-actions .btn-secondary {
+  .family-spotlight-actions .btn-secondary,
+  .family-spotlight-textlink {
     min-height: 44px;
   }
 

@@ -485,17 +485,37 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
   return (
     <div className="page-container">
       <div className="page-header">
-        <div className="eyebrow-row">
-          <span>Family Pack</span>
-          <span>·</span>
-          <span>Up to 5 Family Charts</span>
-          <span>·</span>
-          <span>Tarabala + Chandrabala</span>
+        <div className="page-header-row">
+          <div className="page-header-main">
+            <div className="eyebrow-row">
+              <span>Family Pack</span>
+              <span>·</span>
+              <span>Up to 5 Family Charts</span>
+              <span>·</span>
+              <span>Tarabala + Chandrabala</span>
+            </div>
+            <h1 className="hero-h1">Family Daily Timing — {activeCityName}</h1>
+            <p className="hero-subtitle">
+              Compare Green, Amber, and Red timing across your whole household at a glance — with personal Golden Hours that never collide with Rahu Kaal.
+            </p>
+          </div>
+          <div className="page-header-actions">
+            {user?.founding_member_active ? (
+              <span className="spotlight-chip spotlight-chip--green" style={{ padding: '8px 12px', fontSize: 12.5 }}>
+                Founding Member Active
+              </span>
+            ) : (
+              <button
+                id="btn-header-founding-pass"
+                type="button"
+                className="btn-primary"
+                onClick={() => setCheckoutOpen(true)}
+              >
+                Founding Family Pack — ${cfg.dailyFoundingPriceUsd}/yr
+              </button>
+            )}
+          </div>
         </div>
-        <h1 className="hero-h1">Family Daily Timing — {activeCityName}</h1>
-        <p className="hero-subtitle">
-          Compare Green, Amber, and Red timing across your whole household at a glance — with personal Golden Hours that never collide with Rahu Kaal.
-        </p>
       </div>
 
       <div className="controls-bar">
@@ -790,14 +810,20 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
               Sync up to 5 family birth charts across devices, receive one calm morning brief in local time, and get automatic Lunar Birthday reminders. Year 1 Founding rate (${cfg.dailyFoundingPriceUsd}/yr, renews at ${cfg.dailyRenewalPriceUsd}/yr) with a full 30-day no-questions refund guarantee. Available in US, Canada, and Australia.
             </p>
           </div>
-          <button
-            id="btn-upgrade-founding"
-            type="button"
-            className="btn-primary"
-            onClick={() => setCheckoutOpen(true)}
-          >
-            Join Founding Pass — ${cfg.dailyFoundingPriceUsd}/yr
-          </button>
+          {user?.founding_member_active ? (
+            <span className="spotlight-chip spotlight-chip--green" style={{ padding: '8px 12px', fontSize: 12.5 }}>
+              Founding Member Active
+            </span>
+          ) : (
+            <button
+              id="btn-upgrade-founding"
+              type="button"
+              className="btn-primary"
+              onClick={() => setCheckoutOpen(true)}
+            >
+              Join Founding Pass — ${cfg.dailyFoundingPriceUsd}/yr
+            </button>
+          )}
         </div>
       </section>
 

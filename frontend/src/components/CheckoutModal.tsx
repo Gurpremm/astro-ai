@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Bell, Lock, X } from 'lucide-react';
 import { useBrandConfig } from '../config/brand';
 import { trackEvent } from '../lib/analytics';
@@ -42,7 +43,9 @@ const CheckoutModalInner: React.FC<Omit<CheckoutModalProps, 'open'>> = ({
     ? `Founding Member Pass — $${priceUsd}/yr`
     : `Manglik Second Opinion PDF — $${priceUsd}`;
   const subline = showWaitlist
-    ? `Online card checkout is opening soon for US, Canada, and Australia. Leave your email to lock in early access at $${priceUsd}.`
+    ? isFounding
+      ? `Online card checkout is opening soon for US, Canada, and Australia. Leave your email to lock in the Year 1 Founding rate ($${priceUsd}/yr, renews at $${cfg.dailyRenewalPriceUsd}/yr) with a 30-day refund guarantee.`
+      : `Online card checkout is opening soon for US, Canada, and Australia. Leave your email to lock in early access at $${priceUsd} (30-day refund guarantee).`
     : isFounding
       ? `Upfront Year 1 rate (renews at $${cfg.dailyRenewalPriceUsd}/yr). Backed by a 30-day no-questions refund guarantee.`
       : 'Complete ~6-page classical cancellation audit, D9 & Dasha timeline PDF. Backed by a 30-day full refund guarantee.';
@@ -97,7 +100,7 @@ const CheckoutModalInner: React.FC<Omit<CheckoutModalProps, 'open'>> = ({
 
   const paypalUrl = isFounding ? cfg.paypalFoundingUrl : cfg.paypalManglikUrl;
 
-  return (
+  return createPortal(
     <div
       className="modal-backdrop"
       role="dialog"
@@ -268,7 +271,8 @@ const CheckoutModalInner: React.FC<Omit<CheckoutModalProps, 'open'>> = ({
           </form>
         )}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
 

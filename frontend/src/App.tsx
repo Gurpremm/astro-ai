@@ -96,14 +96,28 @@ const AppShell: React.FC = () => {
 
     const panchangMatch = clean.match(/^\/panchang\/([a-z0-9-]+)$/);
     if (panchangMatch) {
-      return <PanchangPage cities={cities} initialCitySlug={panchangMatch[1]} userEmail={user?.email} />;
+      return (
+        <PanchangPage
+          cities={cities}
+          initialCitySlug={panchangMatch[1]}
+          userEmail={user?.email}
+          isFoundingMember={Boolean(user?.founding_member_active)}
+        />
+      );
     }
 
     const defaultCity =
       user?.home_city_slug ||
       getSavedGuestCitySlug(cities.map((c) => c.slug)) ||
       'bay-area';
-    return <PanchangPage cities={cities} initialCitySlug={defaultCity} userEmail={user?.email} />;
+    return (
+      <PanchangPage
+        cities={cities}
+        initialCitySlug={defaultCity}
+        userEmail={user?.email}
+        isFoundingMember={Boolean(user?.founding_member_active)}
+      />
+    );
   };
 
   return (

@@ -19,7 +19,7 @@ export const TopNav: React.FC<TopNavProps> = ({
   onOpenAccount,
   onLogout,
 }) => {
-  const { brandName } = useBrandConfig();
+  const { brandName, dailyFoundingPriceUsd } = useBrandConfig();
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const isPanchang =
@@ -66,7 +66,7 @@ export const TopNav: React.FC<TopNavProps> = ({
             onClick={(e) => handleLink(e, '/daily')}
           >
             Family Timing
-            <span className="nav-pack-pill" aria-hidden="true">Family Pack</span>
+            <span className="nav-pack-pill" aria-hidden="true">Family Pack · ${dailyFoundingPriceUsd}/yr</span>
           </a>
           <a
             id="nav-manglik"
@@ -85,12 +85,22 @@ export const TopNav: React.FC<TopNavProps> = ({
                 id="btn-open-account"
                 type="button"
                 className="btn-secondary"
-                style={{ minHeight: 38, padding: '6px 12px', fontSize: 13 }}
+                style={{
+                  minHeight: 38,
+                  padding: '6px 12px',
+                  fontSize: 13,
+                  whiteSpace: 'nowrap',
+                  maxWidth: 160,
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                }}
                 aria-label="Open account and preferences"
                 onClick={onOpenAccount}
               >
-                <UserCheck size={15} style={{ marginRight: 5 }} />
-                {user.founding_member_active ? 'Founding Member' : user.email.split('@')[0]}
+                <UserCheck size={15} style={{ marginRight: 5, flexShrink: 0 }} />
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {user.founding_member_active ? 'Founding Member' : user.email.split('@')[0]}
+                </span>
               </button>
               <button
                 id="btn-logout"
@@ -144,7 +154,7 @@ export const TopNav: React.FC<TopNavProps> = ({
           onClick={(e) => handleLink(e, '/daily')}
         >
           Family Timing
-          <span className="nav-pack-pill" aria-hidden="true">Family Pack</span>
+          <span className="nav-pack-pill" aria-hidden="true">Family Pack · ${dailyFoundingPriceUsd}/yr</span>
         </a>
         <a
           id="nav-mobile-manglik"

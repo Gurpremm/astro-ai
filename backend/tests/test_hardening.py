@@ -677,3 +677,126 @@ def test_festival_timezones_punya_kala_and_distinct_samples() -> None:
     assert len(members) == 4
     pairs = {(m["natal_moon_sign"], m["natal_nakshatra"]) for m in members}
     assert len(pairs) == 4
+
+
+def test_analytics_funnel_events_city_inference_and_summary_auth(isolated_env, monkeypatch) -> None:
+    TestSession, _ = isolated_env
+    client = TestClient(app)
+
+    # 1. Summary is hidden (404) when ANALYTICS_ADMIN_KEY is unset or too short
+    monkeypatch.setenv("ANALYTICS_ADMIN_KEY", "")
+    reset_settings_cache()
+    assert client.get("/api/analytics/summary").status_code == 404
+
+    monkeypatch.setenv("ANALYTICS_ADMIN_KEY", "too-short")
+    reset_settings_cache()
+    assert client.get("/api/analytics/summary").status_code == 404
+
+    # 2. Record funnel events including attribution metadata & PII decoy
+    pv = client.post(
+        "/api/analytics/event",
+        json={
+            "event_name": "page_view",
+            "route": "/panchang/bay-area",
+            "city_slug": "bay-area",
+            "meta": {
+                "ref_host": "reddit.com",
+                "utm_source": "r_abcdesis",
+                "device": "mobile",
+                "landing_path": "/panchang/bay-area",
+                "email": "leak@example.com",
+            },
+        },
+    )
+    assert pv.status_code == 200
+
+    for ev_name, meta in (
+        ("date_change", {"source": "week_strip", "offset_days": 2}),
+        ("share_modal_open", {"surface": "panchang_header"}),
+        ("cta_click", {"target": "spotlight_check_dob_free"}),
+        ("daily_dob_submit", {"action": "create", "signed_in": False}),
+        ("paywall_open", {"product_code": "founding_annual", "trigger": "homepage_spotlight"}),
+    ):
+        r = client.post(
+            "/api/analytics/event",
+            json={"event_name": ev_name, "route": "/panchang/bay-area", "city_slug": "bay-area", "meta": meta},
+        )
+        assert r.status_code == 200, ev_name
+
+    # 3. Waitlist signup from /panchang/bay-area infers city_slug and shares same-day anon_hash
+    wl = client.post(
+        "/api/billing/waitlist",
+        json={
+            "product_code": "festival_alerts",
+            "email": "funnel@example.com",
+            "billing_country": "US",
+            "source_route": "/panchang/bay-area",
+        },
+    )
+    assert wl.status_code == 200
+
+    with TestSession() as db:
+        pv_row = db.query(AnalyticsEvent).filter(AnalyticsEvent.event_name == "page_view").first()
+        wl_row = db.query(AnalyticsEvent).filter(AnalyticsEvent.event_name == "waitlist_join").first()
+        assert pv_row is not None and wl_row is not None
+        assert wl_row.city_slug == "bay-area"
+        assert wl_row.anon_hash == pv_row.anon_hash
+        assert "leak@example.com" not in pv_row.meta_json
+        assert "funnel@example.com" not in wl_row.meta_json
+
+    # 4. Summary endpoint enforces Bearer token when configured and returns zero PII
+    admin_key = "test-analytics-admin-key-0123456789"
+    monkeypatch.setenv("ANALYTICS_ADMIN_KEY", admin_key)
+    reset_settings_cache()
+
+    assert client.get("/api/analytics/summary").status_code == 401
+    assert client.get("/api/analytics/summary", headers={"Authorization": "Bearer wrong-key"}).status_code == 401
+    assert client.get("/api/analytics/summary", headers={"Authorization": b"Bearer caf\xe9-non-ascii"}).status_code == 401
+
+    # Alias city route resolves to canonical slug; query strings and '@' routes are sanitized
+    wl_alias = client.post(
+        "/api/billing/waitlist",
+        json={
+            "product_code": "founding_annual",
+            "email": "alias@example.com",
+            "billing_country": "US",
+            "source_route": "/panchang/sf?utm_source=test",
+        },
+    )
+    assert wl_alias.status_code == 200
+    bad_route = client.post(
+        "/api/analytics/event",
+        json={"event_name": "cta_click", "route": "/panchang/user@example.com?foo=bar", "city_slug": "bay-area"},
+    )
+    assert bad_route.status_code == 200
+    with TestSession() as db:
+        alias_ev = (
+            db.query(AnalyticsEvent)
+            .filter(AnalyticsEvent.event_name == "waitlist_join", AnalyticsEvent.route == "/panchang/sf?utm_source=test")
+            .first()
+        )
+        assert alias_ev is not None and alias_ev.city_slug == "bay-area"
+        sanitized = (
+            db.query(AnalyticsEvent)
+            .filter(AnalyticsEvent.event_name == "cta_click", AnalyticsEvent.route == "/")
+            .first()
+        )
+        assert sanitized is not None
+
+    ok = client.get("/api/analytics/summary?days=7", headers={"Authorization": f"Bearer {admin_key}"})
+    assert ok.status_code == 200
+    body_text = ok.text
+    assert "funnel@example.com" not in body_text
+    assert "alias@example.com" not in body_text
+    assert "leak@example.com" not in body_text
+    data = ok.json()
+    assert data["window_days"] == 7
+    assert data["total_events"] == 9
+    assert data["unique_visitors"] == 1
+    assert data["traffic_sources"]["ref_host"].get("reddit.com") == 1
+    assert data["traffic_sources"]["utm_source"].get("r_abcdesis") == 1
+    assert data["devices"].get("mobile") == 1
+    assert data["paywall_triggers"].get("founding_annual:homepage_spotlight") == 1
+    assert data["waitlist_totals"]["all_time"].get("festival_alerts") == 1
+    assert data["waitlist_totals"]["all_time"].get("founding_annual") == 1
+    reset_settings_cache()

@@ -153,6 +153,14 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
   const atFreeCap = !isFounding && realMembers.length >= 1;
   const userProfilesReady = !user || userProfilesLoadedFor === user.id;
 
+  const openPaywall = (trigger: string) => {
+    trackEvent('paywall_open', '/daily', effectiveCitySlug, {
+      product_code: 'founding_annual',
+      trigger,
+    });
+    setCheckoutOpen(true);
+  };
+
   useEffect(() => {
     mountedRef.current = true;
     return () => {
@@ -162,7 +170,9 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
 
   useEffect(() => {
     trackEvent('page_view', '/daily', effectiveCitySlug);
-  }, [effectiveCitySlug]);
+    // Fire page_view once per mount; city switches emit city_switch explicitly.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const refreshGuestTiming = async (nextMembers: DailyMemberInput[], slug: string, dt?: string) => {
     if (nextMembers.length === 0) {
@@ -189,7 +199,7 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
       setDateStr(res.date);
     } catch (err) {
       if (err instanceof ApiError && err.code === 'FOUNDING_REQUIRED') {
-        setCheckoutOpen(true);
+        openPaywall('daily_api_gate');
       } else {
         setError(err instanceof ApiError ? err.message : 'Unable to recalculate timing.');
       }
@@ -365,6 +375,10 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
       addTriggeredRef.current = true;
       window.history.replaceState({}, '', '/daily');
       if (atFreeCap) {
+        trackEvent('paywall_open', '/daily', effectiveCitySlug, {
+          product_code: 'founding_annual',
+          trigger: 'daily_free_cap_redirect',
+        });
         setCheckoutOpen(true);
       } else {
         setEditingId(null);
@@ -372,7 +386,7 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
       }
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [authResolved, userProfilesReady, atFreeCap]);
+  }, [authResolved, userProfilesReady, atFreeCap, effectiveCitySlug]);
 
   const resetForm = () => {
     setEditingId(null);
@@ -432,7 +446,7 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
     const isEditing = Boolean(editingId);
     if (!isEditing && realMembers.length >= maxMembers) {
       if (!isFounding) {
-        setCheckoutOpen(true);
+        openPaywall('daily_member_gate');
         return;
       }
       setError('Up to 5 family profiles are supported per household view.');
@@ -462,10 +476,14 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
         setMembers(refreshed.profiles);
         setAccountProfileCount(refreshed.profiles.length);
         setTiming(refreshed.timing);
+        trackEvent('daily_dob_submit', '/daily', effectiveCitySlug, {
+          action: isEditing ? 'edit' : 'create',
+          signed_in: true,
+        });
         resetForm();
       } catch (err) {
         if (err instanceof ApiError && err.code === 'FOUNDING_REQUIRED') {
-          setCheckoutOpen(true);
+          openPaywall('daily_api_gate');
         } else {
           setError(err instanceof ApiError ? err.message : 'Could not save family profile.');
         }
@@ -493,6 +511,7 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
       );
       setMembers(updatedList);
       writeGuestStorage(updatedList);
+      trackEvent('daily_dob_submit', '/daily', effectiveCitySlug, { action: 'edit', signed_in: false });
       resetForm();
       await refreshGuestTiming(updatedList, citySlug);
       return;
@@ -505,6 +524,7 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
     const nextList = [guestMember];
     setMembers(nextList);
     writeGuestStorage(nextList);
+    trackEvent('daily_dob_submit', '/daily', effectiveCitySlug, { action: 'create', signed_in: false });
     resetForm();
     await refreshGuestTiming(nextList, citySlug);
   };
@@ -610,7 +630,7 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
                 id="btn-header-founding-pass"
                 type="button"
                 className="btn-primary"
-                onClick={() => setCheckoutOpen(true)}
+                onClick={() => openPaywall('daily_header')}
               >
                 {waitlistMode
                   ? `Family Pack Early Access — $${cfg.dailyFoundingPriceUsd}/yr`
@@ -627,6 +647,7 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
           activeSlug={effectiveCitySlug}
           showSearch={false}
           onSelectCitySlug={(slug) => {
+            trackEvent('city_switch', '/daily', slug);
             setCitySlug(slug);
             if (user?.id) setCitySyncedForUser(user.id);
             if (!user && members.length > 0) {
@@ -662,7 +683,7 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
               id="btn-unlock-dates"
               type="button"
               className="btn-secondary daily-gate-btn"
-              onClick={() => setCheckoutOpen(true)}
+              onClick={() => openPaywall('daily_date_gate')}
             >
               <Lock size={14} aria-hidden="true" />
               <span id="date-gate-hint">
@@ -694,7 +715,7 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
                 id="btn-toggle-add-member"
                 type="button"
                 className="btn-secondary"
-                onClick={() => setCheckoutOpen(true)}
+                onClick={() => openPaywall('daily_member_gate')}
               >
                 <Lock size={15} aria-hidden="true" />
                 {waitlistMode
@@ -974,7 +995,7 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
                 id="btn-upsell-unlock-family"
                 type="button"
                 className="btn-primary daily-upsell-btn"
-                onClick={() => setCheckoutOpen(true)}
+                onClick={() => openPaywall('daily_upsell_strip')}
               >
                 <Lock size={14} aria-hidden="true" />
                 {waitlistMode
@@ -1014,7 +1035,7 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
               id="btn-upgrade-founding"
               type="button"
               className="btn-primary"
-              onClick={() => setCheckoutOpen(true)}
+              onClick={() => openPaywall('daily_footer')}
             >
               {waitlistMode
                 ? `Join Early Access — $${cfg.dailyFoundingPriceUsd}/yr`

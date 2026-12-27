@@ -82,7 +82,7 @@ export const ManglikPage: React.FC<ManglikPageProps> = ({ user }) => {
         setSingleResult(null);
         setIsSampleResult(false);
       } else {
-        trackEvent('manglik_check', '/manglik');
+        trackEvent('manglik_check', '/manglik', '', { is_sample: sample });
         const res = await checkManglik(payloadPrimary);
         setSingleResult(res);
         setMatchResult(null);
@@ -460,7 +460,13 @@ export const ManglikPage: React.FC<ManglikPageProps> = ({ user }) => {
                 id="btn-buy-manglik-pdf"
                 type="button"
                 className="btn-primary"
-                onClick={() => setCheckoutOpen(true)}
+                onClick={() => {
+                  trackEvent('paywall_open', '/manglik', '', {
+                    product_code: 'manglik_pdf',
+                    trigger: 'manglik_pdf_card',
+                  });
+                  setCheckoutOpen(true);
+                }}
               >
                 <FileText size={16} />
                 {waitlistMode

@@ -94,7 +94,14 @@ export const FestivalPage: React.FC<FestivalPageProps> = ({
               type="button"
               className="btn-whatsapp"
               disabled={loading || !fest}
-              onClick={() => setShareOpen(true)}
+              onClick={() => {
+                trackEvent('share_modal_open', window.location.pathname, citySlug, {
+                  surface: 'festival_header',
+                  festival: festivalSlug,
+                  year,
+                });
+                setShareOpen(true);
+              }}
             >
               <Share2 size={16} />
               Share on WhatsApp
@@ -252,7 +259,14 @@ export const FestivalPage: React.FC<FestivalPageProps> = ({
                 id="btn-share-whatsapp-bottom"
                 type="button"
                 className="btn-secondary"
-                onClick={() => setShareOpen(true)}
+                onClick={() => {
+                  trackEvent('share_modal_open', window.location.pathname, citySlug, {
+                    surface: 'festival_bottom',
+                    festival: festivalSlug,
+                    year,
+                  });
+                  setShareOpen(true);
+                }}
               >
                 <Share2 size={16} />
                 Share {data.city.short_name} Date Card
@@ -262,6 +276,10 @@ export const FestivalPage: React.FC<FestivalPageProps> = ({
                 className="btn-primary"
                 onClick={(e) => {
                   e.preventDefault();
+                  trackEvent('cta_click', window.location.pathname, citySlug, {
+                    target: 'festival_check_dob_free',
+                    festival: festivalSlug,
+                  });
                   navigateTo('/daily?add=1');
                 }}
               >

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Calendar, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Share2, Sparkles } from 'lucide-react';
 import { CitySelector } from '../components/CitySelector';
 import { FamilyPackSpotlight } from '../components/FamilyPackSpotlight';
@@ -67,6 +67,7 @@ export const PanchangPage: React.FC<PanchangPageProps> = ({
   }>({ key: '', data: null, error: '' });
   const [showHoras, setShowHoras] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+  const lastTrackedRouteRef = useRef<string>('');
 
   const customLat = customPlace?.lat;
   const customLon = customPlace?.lon;
@@ -74,11 +75,20 @@ export const PanchangPage: React.FC<PanchangPageProps> = ({
   const customName = customPlace?.name;
 
   useEffect(() => {
+    if (lastTrackedRouteRef.current === activeRouteKey) return;
+    lastTrackedRouteRef.current = activeRouteKey;
+    trackEvent(
+      'page_view',
+      window.location.pathname,
+      customLat !== undefined ? 'custom_coords' : citySlug
+    );
+  }, [activeRouteKey, citySlug, customLat]);
+
+  useEffect(() => {
     let active = true;
     const cached = peekCachedPanchang(requestKey, isTodayRequest);
     if (cached) {
       touchCachedPanchang(requestKey);
-      trackEvent('page_view', window.location.pathname, customLat !== undefined ? 'custom_coords' : citySlug);
       return;
     }
 
@@ -98,7 +108,6 @@ export const PanchangPage: React.FC<PanchangPageProps> = ({
         if (!active) return;
         setCachedPanchang(requestKey, res);
         setFetchState({ key: requestKey, data: res, error: '' });
-        trackEvent('page_view', window.location.pathname, customLat !== undefined ? 'custom_coords' : citySlug);
       })
       .catch((err) => {
         if (!active) return;
@@ -203,7 +212,12 @@ export const PanchangPage: React.FC<PanchangPageProps> = ({
               type="button"
               className="btn-whatsapp"
               disabled={!data || loading}
-              onClick={() => setShareOpen(true)}
+              onClick={() => {
+                trackEvent('share_modal_open', window.location.pathname, customPlace ? 'custom_coords' : citySlug, {
+                  surface: 'panchang_header',
+                });
+                setShareOpen(true);
+              }}
             >
               <Share2 size={16} />
               Share on WhatsApp
@@ -242,7 +256,12 @@ export const PanchangPage: React.FC<PanchangPageProps> = ({
             disabled={!data}
             onClick={() => {
               const base = dateStr || data?.date;
-              if (base) setDateState({ routeKey: activeRouteKey, value: shiftDateIso(base, -1) });
+              if (base) {
+                trackEvent('date_change', window.location.pathname, customPlace ? 'custom_coords' : citySlug, {
+                  source: 'prev',
+                });
+                setDateState({ routeKey: activeRouteKey, value: shiftDateIso(base, -1) });
+              }
             }}
           >
             <ChevronLeft size={16} />
@@ -251,7 +270,12 @@ export const PanchangPage: React.FC<PanchangPageProps> = ({
             id="btn-today"
             type="button"
             className="step-btn"
-            onClick={() => setDateState({ routeKey: activeRouteKey, value: '' })}
+            onClick={() => {
+              trackEvent('date_change', window.location.pathname, customPlace ? 'custom_coords' : citySlug, {
+                source: 'today',
+              });
+              setDateState({ routeKey: activeRouteKey, value: '' });
+            }}
           >
             Today
           </button>
@@ -262,7 +286,12 @@ export const PanchangPage: React.FC<PanchangPageProps> = ({
             aria-label="Pick Gregorian date"
             value={dateStr || data?.date || ''}
             onChange={(e) => {
-              if (e.target.value) setDateState({ routeKey: activeRouteKey, value: e.target.value });
+              if (e.target.value) {
+                trackEvent('date_change', window.location.pathname, customPlace ? 'custom_coords' : citySlug, {
+                  source: 'picker',
+                });
+                setDateState({ routeKey: activeRouteKey, value: e.target.value });
+              }
             }}
           />
           <button
@@ -273,7 +302,12 @@ export const PanchangPage: React.FC<PanchangPageProps> = ({
             disabled={!data}
             onClick={() => {
               const base = dateStr || data?.date;
-              if (base) setDateState({ routeKey: activeRouteKey, value: shiftDateIso(base, 1) });
+              if (base) {
+                trackEvent('date_change', window.location.pathname, customPlace ? 'custom_coords' : citySlug, {
+                  source: 'next',
+                });
+                setDateState({ routeKey: activeRouteKey, value: shiftDateIso(base, 1) });
+              }
             }}
           >
             <ChevronRight size={16} />
@@ -287,6 +321,13 @@ export const PanchangPage: React.FC<PanchangPageProps> = ({
           selectedDateIso={dateStr || data.date}
           festivals={weekFestivals}
           onSelectDate={(iso) => {
+            const baseMs = Date.parse(`${weekBaseDate}T00:00:00Z`);
+            const pickMs = Date.parse(`${iso}T00:00:00Z`);
+            const offsetDays = Number.isFinite(pickMs - baseMs) ? Math.round((pickMs - baseMs) / 86_400_000) : 0;
+            trackEvent('date_change', window.location.pathname, customPlace ? 'custom_coords' : citySlug, {
+              source: 'week_strip',
+              offset_days: offsetDays,
+            });
             setDateState({ routeKey: activeRouteKey, value: iso === weekBaseDate ? '' : iso });
           }}
           onPrefetchDate={
@@ -389,6 +430,7 @@ export const PanchangPage: React.FC<PanchangPageProps> = ({
           </section>
 
           <FamilyPackSpotlight
+            citySlug={customPlace ? 'custom_coords' : citySlug}
             cityShortName={activeCityShort}
             userEmail={userEmail}
             isFoundingMember={isFoundingMember}
@@ -412,6 +454,10 @@ export const PanchangPage: React.FC<PanchangPageProps> = ({
                 href={`/${featuredFestival.slug}/${featuredFestival.date.slice(0, 4)}/${effectiveSlugForLinks}`}
                 onClick={(e) => {
                   e.preventDefault();
+                  trackEvent('cta_click', window.location.pathname, customPlace ? 'custom_coords' : citySlug, {
+                    target: 'featured_festival_banner',
+                    festival: featuredFestival.slug,
+                  });
                   navigateTo(
                     `/${featuredFestival.slug}/${featuredFestival.date.slice(0, 4)}/${effectiveSlugForLinks}`
                   );
@@ -494,7 +540,14 @@ export const PanchangPage: React.FC<PanchangPageProps> = ({
                 id="btn-toggle-horas"
                 type="button"
                 className="btn-ghost"
-                onClick={() => setShowHoras((v) => !v)}
+                onClick={() => {
+                  const nextExpanded = !showHoras;
+                  trackEvent('cta_click', window.location.pathname, customPlace ? 'custom_coords' : citySlug, {
+                    target: 'toggle_horas',
+                    expanded: nextExpanded,
+                  });
+                  setShowHoras(nextExpanded);
+                }}
               >
                 <Sparkles size={15} />
                 {showHoras ? 'Hide 24 Planetary Horas' : 'View 24 Planetary Horas'}

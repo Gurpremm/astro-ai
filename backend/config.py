@@ -78,6 +78,9 @@ class Settings(BaseSettings):
     resend_api_key: str = ""
     resend_from_email: str = ""
 
+    # Optional read-only analytics summary bearer key (404 when unset / <16 chars)
+    analytics_admin_key: str = ""
+
     @model_validator(mode="after")
     def _normalize_and_validate(self) -> "Settings":
         self.environment = (self.environment or "development").strip().lower()

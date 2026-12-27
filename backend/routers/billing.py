@@ -14,6 +14,8 @@ from sqlalchemy.orm import Session
 
 from backend.config import get_settings
 from backend.db import AnalyticsEvent, Purchase, User, WaitlistSignup, get_db
+from backend.geo.cities import get_city_by_slug
+from backend.routers.analytics import daily_anon_hash
 from backend.services.auth_service import email_hash, get_optional_user, hash_token, normalize_email
 from backend.services.billing_service import (
     ALLOWED_COUNTRIES,
@@ -90,12 +92,27 @@ def api_create_checkout(
     )
 
 
+def _infer_city_slug_from_route(route: str) -> str:
+    parts = [p for p in route.split("?", 1)[0].strip("/").split("/") if p]
+    candidate = ""
+    if len(parts) == 2 and parts[0] == "panchang":
+        candidate = parts[1].lower()
+    elif len(parts) == 3 and parts[1].isascii() and parts[1].isdigit() and len(parts[1]) == 4:
+        candidate = parts[2].lower()
+    if candidate:
+        city_obj = get_city_by_slug(candidate)
+        if city_obj:
+            return str(city_obj["slug"])
+    return ""
+
+
 @router.post(
     "/waitlist",
     dependencies=[Depends(require_rate_limit("billing_waitlist", max_requests=10, window_seconds=3600))],
 )
 def api_join_waitlist(
     req: WaitlistRequest,
+    request: Request,
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     norm_email = normalize_email(req.email)
@@ -148,12 +165,13 @@ def api_join_waitlist(
                 db.commit()
 
     if created:
+        inferred_city = _infer_city_slug_from_route(route)
         db.add(
             AnalyticsEvent(
                 event_name="waitlist_join",
                 route=route,
-                city_slug="",
-                anon_hash=eh[:32],
+                city_slug=inferred_city,
+                anon_hash=daily_anon_hash(request),
                 meta_json=json.dumps({"product_code": req.product_code, "country": country}),
             )
         )

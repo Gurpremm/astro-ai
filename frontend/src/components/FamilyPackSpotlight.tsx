@@ -1,16 +1,19 @@
 import React, { useState } from 'react';
 import { ArrowRight, Users } from 'lucide-react';
 import { useBrandConfig } from '../config/brand';
+import { trackEvent } from '../lib/analytics';
 import { navigateTo } from '../lib/router';
 import { CheckoutModal } from './CheckoutModal';
 
 interface FamilyPackSpotlightProps {
+  citySlug?: string;
   cityShortName: string;
   userEmail?: string;
   isFoundingMember?: boolean;
 }
 
 export const FamilyPackSpotlight: React.FC<FamilyPackSpotlightProps> = ({
+  citySlug = '',
   cityShortName,
   userEmail = '',
   isFoundingMember = false,
@@ -79,6 +82,7 @@ export const FamilyPackSpotlight: React.FC<FamilyPackSpotlightProps> = ({
                 className="btn-primary"
                 onClick={(e) => {
                   e.preventDefault();
+                  trackEvent('cta_click', window.location.pathname, citySlug, { target: 'spotlight_check_dob_free' });
                   navigateTo('/daily?add=1');
                 }}
               >
@@ -88,7 +92,13 @@ export const FamilyPackSpotlight: React.FC<FamilyPackSpotlightProps> = ({
                 id="cta-founding-pass"
                 type="button"
                 className="btn-secondary"
-                onClick={() => setCheckoutOpen(true)}
+                onClick={() => {
+                  trackEvent('paywall_open', window.location.pathname, citySlug, {
+                    product_code: 'founding_annual',
+                    trigger: 'homepage_spotlight',
+                  });
+                  setCheckoutOpen(true);
+                }}
               >
                 {waitlistMode
                   ? `Reserve Family Pack (5 Charts) — $${foundingPrice}/yr`
@@ -100,6 +110,7 @@ export const FamilyPackSpotlight: React.FC<FamilyPackSpotlightProps> = ({
                 className="family-spotlight-textlink"
                 onClick={(e) => {
                   e.preventDefault();
+                  trackEvent('cta_click', window.location.pathname, citySlug, { target: 'spotlight_sample_demo' });
                   navigateTo('/daily?demo=1');
                 }}
               >

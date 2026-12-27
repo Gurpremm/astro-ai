@@ -27,6 +27,7 @@ import type {
 interface DailyFamilyPageProps {
   cities: FlagshipCity[];
   user: AuthUser | null;
+  authResolved?: boolean;
   onOpenAuth: () => void;
 }
 
@@ -97,7 +98,12 @@ function dedupeKey(m: { name?: string; birth_date?: string; birth_time?: string 
   return `${name}|${dob}|${tob}`;
 }
 
-export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({ cities, user, onOpenAuth }) => {
+export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
+  cities,
+  user,
+  authResolved = true,
+  onOpenAuth,
+}) => {
   const cfg = useBrandConfig();
   const [citySlug, setCitySlug] = useState(user?.home_city_slug || 'bay-area');
   const [citySyncedForUser, setCitySyncedForUser] = useState<string | null>(null);
@@ -130,6 +136,15 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({ cities, user, 
 
   const prevUserIdRef = useRef<string | null>(null);
   const syncInFlightRef = useRef(false);
+  const demoTriggeredRef = useRef(false);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     trackEvent('page_view', '/daily', effectiveCitySlug);
@@ -267,6 +282,43 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({ cities, user, 
       active = false;
     };
   }, [user, citySlug, dateStr]);
+
+  // Auto-load 4-person sample demo once when arriving via /daily?demo=1 as a guest with no saved members.
+  // Uses mountedRef (not effect-local active flag) so React StrictMode's simulated unmount doesn't drop the response.
+  useEffect(() => {
+    if (!authResolved || demoTriggeredRef.current || user) return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('demo') !== '1') return;
+    if (readGuestStorage().length > 0) return;
+    demoTriggeredRef.current = true;
+    const timer = window.setTimeout(() => {
+      if (!mountedRef.current) return;
+      setError('');
+      setSyncNotice('');
+      setEditingId(null);
+      setShowForm(false);
+      setLoading(true);
+      setExplanations({});
+      trackEvent('sample_family_load', '/daily', citySlug);
+      fetchSampleFamily(citySlug, dateStr || undefined)
+        .then((res) => {
+          if (!mountedRef.current) return;
+          window.history.replaceState({}, '', '/daily');
+          setMembers(res.sample_profiles);
+          setTiming(res.timing);
+          if (!dateStr) setDateStr(res.timing.date);
+        })
+        .catch((err) => {
+          if (!mountedRef.current) return;
+          setError(err instanceof ApiError ? err.message : 'Unable to compute sample family timing.');
+        })
+        .finally(() => {
+          if (mountedRef.current) setLoading(false);
+        });
+    }, 0);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authResolved, user]);
 
   const resetForm = () => {
     setEditingId(null);
@@ -434,9 +486,11 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({ cities, user, 
     <div className="page-container">
       <div className="page-header">
         <div className="eyebrow-row">
-          <span>Tarabala + Chandrabala + Rahu Kaal Filter</span>
+          <span>Family Pack</span>
           <span>·</span>
           <span>Up to 5 Family Charts</span>
+          <span>·</span>
+          <span>Tarabala + Chandrabala</span>
         </div>
         <h1 className="hero-h1">Family Daily Timing — {activeCityName}</h1>
         <p className="hero-subtitle">
@@ -728,7 +782,7 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({ cities, user, 
       <section className="editorial-card" aria-label="Founding Member Daily Pass">
         <div className="controls-bar" style={{ marginBottom: 0 }}>
           <div style={{ maxWidth: 640 }}>
-            <div className="eyebrow-row">Founding Member Offer · 30-Day Refund Guarantee</div>
+            <div className="eyebrow-row">Family Pack · Founding Member Offer · 30-Day Refund Guarantee</div>
             <h2 className="section-title">
               Wake up to your whole family&apos;s brief at 6 AM — ${cfg.dailyFoundingPriceUsd}/yr
             </h2>

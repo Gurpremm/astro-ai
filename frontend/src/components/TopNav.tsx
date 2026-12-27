@@ -66,6 +66,7 @@ export const TopNav: React.FC<TopNavProps> = ({
             onClick={(e) => handleLink(e, '/daily')}
           >
             Family Timing
+            <span className="nav-pack-pill" aria-hidden="true">Family Pack</span>
           </a>
           <a
             id="nav-manglik"
@@ -143,6 +144,7 @@ export const TopNav: React.FC<TopNavProps> = ({
           onClick={(e) => handleLink(e, '/daily')}
         >
           Family Timing
+          <span className="nav-pack-pill" aria-hidden="true">Family Pack</span>
         </a>
         <a
           id="nav-mobile-manglik"

@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 from typing import Any, Callable
 from zoneinfo import ZoneInfo
 
@@ -18,6 +19,7 @@ from .constants import (
 from .ephemeris import (
     compute_day_sun_events,
     compute_sun_moon_longitudes_batch,
+    datetime_to_jd_ut,
     get_ephemeris_backend,
     jd_ut_to_datetime,
 )
@@ -104,32 +106,119 @@ def _fmt_window(start_jd: float, end_jd: float, tz: ZoneInfo, base_date: Any) ->
     }
 
 
+def _signed_phase(sun_lon: float, moon_lon: float) -> float:
+    """Signed Moon-Sun phase difference wrapped cleanly in (-180, 180]. New Moon is 0 (- to +)."""
+    return ((moon_lon - sun_lon + 180.0) % 360.0) - 180.0
+
+
 def _solve_brackets_batch(
     brackets: list[tuple[float, float, int, int, Callable[[float, float], int]]],
     ayanamsha: str,
     backend: str,
     tol_days: float = 10.0 / 86400.0,
 ) -> list[float]:
-    """Bisect multiple (lo, hi, val_lo, val_hi, index_fn) transition intervals concurrently in batches."""
+    """Refine multiple transition intervals concurrently using 8-way vectorized sub-grid subdivision."""
     if not brackets:
         return []
+    k_divs = 8
     state = [[lo, hi, vlo, vhi, fn] for (lo, hi, vlo, vhi, fn) in brackets]
-    max_iters = 20  # 2^20 on 1h step < 0.004 seconds
+    max_iters = 8  # 1h / 8^3 = 7.03s <= 10s tol in just 3 batch calls
     for _ in range(max_iters):
         active_indices = [i for i, item in enumerate(state) if (item[1] - item[0]) > tol_days]
         if not active_indices:
             break
-        mids = [(state[i][0] + state[i][1]) * 0.5 for i in active_indices]
-        lons = compute_sun_moon_longitudes_batch(mids, ayanamsha=ayanamsha, backend=backend)
-        for idx, (s_lon, m_lon) in zip(active_indices, lons):
-            lo, hi, vlo, vhi, fn = state[idx]
-            mid = (lo + hi) * 0.5
-            vmid = fn(s_lon, m_lon)
-            if vmid == vlo:
-                state[idx][0] = mid
-            else:
-                state[idx][1] = mid
+        sample_jds: list[float] = []
+        for i in active_indices:
+            lo, hi = state[i][0], state[i][1]
+            step = (hi - lo) / k_divs
+            sample_jds.extend(lo + j * step for j in range(1, k_divs))
+        lons = compute_sun_moon_longitudes_batch(sample_jds, ayanamsha=ayanamsha, backend=backend)
+        stride = k_divs - 1
+        for pos, idx in enumerate(active_indices):
+            lo, hi, vlo, _, fn = state[idx]
+            step = (hi - lo) / k_divs
+            prev_t = lo
+            base = pos * stride
+            updated = False
+            for j in range(stride):
+                cur_t = lo + (j + 1) * step
+                s_lon, m_lon = lons[base + j]
+                if fn(s_lon, m_lon) != vlo:
+                    state[idx][0] = prev_t
+                    state[idx][1] = cur_t
+                    updated = True
+                    break
+                prev_t = cur_t
+            if not updated:
+                state[idx][0] = prev_t
     return [(item[0] + item[1]) * 0.5 for item in state]
+
+
+@lru_cache(maxsize=32)
+def _cached_year_new_moons(
+    year: int,
+    ayanamsha: str,
+    backend: str,
+) -> tuple[tuple[float, int], ...]:
+    """Compute (new_moon_jd, amanta_idx) tuples covering [year-01-01 - 34d .. year-12-31 + 34d]."""
+    start_dt = datetime(year, 1, 1, 0, 0, tzinfo=timezone.utc) - timedelta(days=34)
+    end_dt = datetime(year, 12, 31, 23, 59, tzinfo=timezone.utc) + timedelta(days=34)
+    jd0 = datetime_to_jd_ut(start_dt)
+    jd1 = datetime_to_jd_ut(end_dt)
+
+    n_pts = int(jd1 - jd0) + 2
+    grid_jds = [jd0 + float(i) for i in range(n_pts)]
+    grid_lons = compute_sun_moon_longitudes_batch(grid_jds, ayanamsha=ayanamsha, backend=backend)
+
+    brackets: list[list[float]] = []
+    for i in range(len(grid_jds) - 1):
+        d0 = _signed_phase(*grid_lons[i])
+        d1 = _signed_phase(*grid_lons[i + 1])
+        if d0 < 0.0 <= d1:
+            brackets.append([grid_jds[i], grid_jds[i + 1]])
+
+    if not brackets:
+        return ()
+
+    # 8-way vectorized refinement: 5 iterations shrinks 1 day -> 86400 / 8^5 = 2.64s
+    k_divs = 8
+    stride = k_divs - 1
+    for _ in range(5):
+        sample_jds: list[float] = []
+        for lo, hi in brackets:
+            step = (hi - lo) / k_divs
+            sample_jds.extend(lo + j * step for j in range(1, k_divs))
+        lons = compute_sun_moon_longitudes_batch(sample_jds, ayanamsha=ayanamsha, backend=backend)
+        for pos, item in enumerate(brackets):
+            lo, hi = item[0], item[1]
+            step = (hi - lo) / k_divs
+            prev_t = lo
+            base = pos * stride
+            updated = False
+            for j in range(stride):
+                cur_t = lo + (j + 1) * step
+                if _signed_phase(*lons[base + j]) >= 0.0:
+                    item[0] = prev_t
+                    item[1] = cur_t
+                    updated = True
+                    break
+                prev_t = cur_t
+            if not updated:
+                item[0] = prev_t
+
+    raw_nms = [0.5 * (lo + hi) for lo, hi in brackets]
+    dedup_nms: list[float] = []
+    for nm in raw_nms:
+        if not dedup_nms or (nm - dedup_nms[-1]) > 20.0:
+            dedup_nms.append(nm)
+
+    nm_lons = compute_sun_moon_longitudes_batch(dedup_nms, ayanamsha=ayanamsha, backend=backend)
+    out: list[tuple[float, int]] = []
+    for nm_jd, (nm_sun, _) in zip(dedup_nms, nm_lons):
+        nm_sun_sign = int(nm_sun // 30.0) % 12
+        amanta_idx = (nm_sun_sign + 1) % 12
+        out.append((nm_jd, amanta_idx))
+    return tuple(out)
 
 
 def _resolve_amanta_lunar_month(
@@ -144,42 +233,41 @@ def _resolve_amanta_lunar_month(
     elong = norm_deg(moon_lon - sun_lon)
     # Approximate days since New Moon (mean synodic month ~29.53059 days, mean motion ~12.19 deg/day)
     est_days_ago = max(0.0, elong / 12.19075)
-    # If right near Amavasya (tithi_idx == 29), Sun at current Amavasya ends the current Amanta month
-    if elong < 12.0:
-        # Just entered Shukla Pratipada
-        approx_new_moon = sunrise_jd - est_days_ago
-    else:
-        approx_new_moon = sunrise_jd - est_days_ago
+    approx_new_moon = sunrise_jd - est_days_ago
 
-    # Refine last Amavasya crossing using a tight local 5-point bracket around approx_new_moon
-    probes = [approx_new_moon - 1.5 + 0.75 * i for i in range(5)]
-    probe_lons = compute_sun_moon_longitudes_batch(probes, ayanamsha=ayanamsha, backend=backend)
+    year = jd_ut_to_datetime(sunrise_jd).year
+    cached_nms = _cached_year_new_moons(year, ayanamsha, backend)
+    amanta_idx: int | None = None
+    if cached_nms:
+        best_nm, best_amanta = min(cached_nms, key=lambda pair: abs(pair[0] - approx_new_moon))
+        if abs(best_nm - approx_new_moon) <= 2.5:
+            amanta_idx = best_amanta
 
-    # Signed phase difference wrapped cleanly in (-180, 180]: New Moon is 0 crossing (- to +)
-    def _signed_phase(s: float, m: float) -> float:
-        d = ((m - s + 180.0) % 360.0) - 180.0
-        return d
+    if amanta_idx is None:
+        # Fallback: refine last Amavasya crossing using a tight local 5-point bracket
+        probes = [approx_new_moon - 1.5 + 0.75 * i for i in range(5)]
+        probe_lons = compute_sun_moon_longitudes_batch(probes, ayanamsha=ayanamsha, backend=backend)
 
-    lo_jd, hi_jd = probes[0], probes[-1]
-    for k in range(len(probes) - 1):
-        d0 = _signed_phase(*probe_lons[k])
-        d1 = _signed_phase(*probe_lons[k + 1])
-        if d0 <= 0.0 <= d1:
-            lo_jd, hi_jd = probes[k], probes[k + 1]
-            break
+        lo_jd, hi_jd = probes[0], probes[-1]
+        for k in range(len(probes) - 1):
+            d0 = _signed_phase(*probe_lons[k])
+            d1 = _signed_phase(*probe_lons[k + 1])
+            if d0 <= 0.0 <= d1:
+                lo_jd, hi_jd = probes[k], probes[k + 1]
+                break
 
-    # Refine new moon in 1 batch + small binary refinement
-    for _ in range(12):
-        mid = 0.5 * (lo_jd + hi_jd)
-        s_m, m_m = compute_sun_moon_longitudes_batch([mid], ayanamsha=ayanamsha, backend=backend)[0]
-        if _signed_phase(s_m, m_m) < 0.0:
-            lo_jd = mid
-        else:
-            hi_jd = mid
-    new_moon_jd = 0.5 * (lo_jd + hi_jd)
-    nm_sun, _ = compute_sun_moon_longitudes_batch([new_moon_jd], ayanamsha=ayanamsha, backend=backend)[0]
-    nm_sun_sign = int(nm_sun // 30.0) % 12
-    amanta_idx = (nm_sun_sign + 1) % 12
+        for _ in range(12):
+            mid = 0.5 * (lo_jd + hi_jd)
+            s_m, m_m = compute_sun_moon_longitudes_batch([mid], ayanamsha=ayanamsha, backend=backend)[0]
+            if _signed_phase(s_m, m_m) < 0.0:
+                lo_jd = mid
+            else:
+                hi_jd = mid
+        new_moon_jd = 0.5 * (lo_jd + hi_jd)
+        nm_sun, _ = compute_sun_moon_longitudes_batch([new_moon_jd], ayanamsha=ayanamsha, backend=backend)[0]
+        nm_sun_sign = int(nm_sun // 30.0) % 12
+        amanta_idx = (nm_sun_sign + 1) % 12
+
     # During Shukla Paksha (0..14), Purnimanta == Amanta; during Krishna Paksha (15..29), Purnimanta is +1
     purnimanta_idx = amanta_idx if tithi_idx < 15 else (amanta_idx + 1) % 12
     return amanta_idx, HINDU_MONTHS[amanta_idx], HINDU_MONTHS[purnimanta_idx]

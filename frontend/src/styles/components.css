@@ -84,6 +84,7 @@
 .nav-tab {
   display: inline-flex;
   align-items: center;
+  gap: 6px;
   padding: 0 4px;
   min-height: 44px;
   border-bottom: 2px solid transparent;
@@ -93,6 +94,22 @@
   text-decoration: none;
   transition: color 0.15s ease, border-color 0.15s ease;
   white-space: nowrap;
+}
+
+.nav-pack-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--positive-bg);
+  border: 1px solid var(--positive-border);
+  color: var(--positive-ink);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  line-height: 1.2;
 }
 
 .nav-tab:hover {
@@ -1319,6 +1336,100 @@
   margin: 10px 0;
 }
 
+/* ---------------- Family Pack Spotlight ---------------- */
+
+.family-spotlight {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+  padding: 18px 20px;
+  border-radius: var(--radius-md);
+  background: linear-gradient(135deg, var(--bg-surface) 0%, var(--bg-subtle) 100%);
+  border: 1px solid var(--border-strong);
+  border-left: 4px solid var(--accent-vermilion);
+}
+
+.family-spotlight-body {
+  flex: 1 1 420px;
+  min-width: 0;
+}
+
+.family-spotlight-title {
+  margin: 0 0 6px;
+  font-family: var(--font-serif);
+  font-size: clamp(20px, 2.4vw, 24px);
+  font-weight: 700;
+  line-height: 1.22;
+  color: var(--ink-primary);
+}
+
+.family-spotlight-copy {
+  margin: 0 0 12px;
+  font-size: 14px;
+  line-height: 1.48;
+  color: var(--ink-secondary);
+  max-width: 600px;
+}
+
+.family-spotlight-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.spotlight-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  border: 1px solid var(--border-hairline);
+}
+
+.spotlight-chip--green {
+  background: var(--positive-bg);
+  border-color: var(--positive-border);
+  color: var(--positive-ink);
+}
+
+.spotlight-chip--amber {
+  background: var(--warn-bg);
+  border-color: var(--warn-border);
+  color: var(--warn-ink);
+}
+
+.spotlight-chip--red {
+  background: var(--danger-bg);
+  border-color: var(--danger-border);
+  color: var(--danger-ink);
+}
+
+.spotlight-chip--neutral {
+  background: var(--bg-surface);
+  border-color: var(--border-hairline);
+  color: var(--ink-secondary);
+}
+
+.family-spotlight-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 0 0 auto;
+  min-width: 210px;
+}
+
+.family-spotlight-actions .btn-primary,
+.family-spotlight-actions .btn-secondary {
+  justify-content: center;
+  width: 100%;
+}
+
 /* ---------------- Footer ---------------- */
 
 .site-footer {
@@ -1359,6 +1470,13 @@
   padding: 8px 10px;
   border-bottom: 1px solid var(--border-hairline);
   text-align: left;
+}
+
+/* Hide secondary nav badge on tablet widths so 3 nav tabs never crowd */
+@media (max-width: 900px) {
+  .nav-links .nav-pack-pill {
+    display: none;
+  }
 }
 
 /* ---------------- Mobile Responsive <= 720px ---------------- */
@@ -1463,6 +1581,21 @@
   }
 
   .festival-alert-btn {
+    min-height: 44px;
+  }
+
+  .family-spotlight {
+    padding: 16px;
+    gap: 14px;
+  }
+
+  .family-spotlight-actions {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .family-spotlight-actions .btn-primary,
+  .family-spotlight-actions .btn-secondary {
     min-height: 44px;
   }
 

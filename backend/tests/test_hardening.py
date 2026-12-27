@@ -468,3 +468,126 @@ def test_festival_alerts_waitlist_and_shared_sun_map(isolated_env) -> None:
     p_sr, p_ss, p_nsr = compute_day_sun_events("2026-05-18", 69.6492, 18.9553, "Europe/Oslo", backend="nasa")
     assert 0.0 < (p_ss - p_sr) < 1.5
     assert 0.5 < (p_nsr - p_sr) < 1.5
+
+
+def test_cached_year_new_moons_and_8way_bracket_parity() -> None:
+    from backend.jyotish.ephemeris import compute_sun_moon_longitudes_batch, datetime_to_jd_ut
+    from backend.jyotish.panchang import (
+        _cached_year_new_moons,
+        _resolve_amanta_lunar_month,
+        _tithi_idx_from_lons,
+        compute_day_panchang,
+    )
+    from datetime import datetime, timezone
+
+    # Verify cached lunar months match direct local refinement across year boundaries & Amavasya/Pratipada
+    check_dates = [
+        ("2026-01-18", 15, 0),
+        ("2026-01-19", 15, 0),
+        ("2026-12-08", 15, 0),
+        ("2026-12-09", 15, 0),
+        ("2026-12-31", 15, 0),
+        ("2027-01-01", 15, 0),
+        ("2027-01-07", 15, 0),
+        ("2027-01-08", 15, 0),
+    ]
+    for iso, hour, minute in check_dates:
+        dt = datetime.strptime(iso, "%Y-%m-%d").replace(hour=hour, minute=minute, tzinfo=timezone.utc)
+        sr_jd = datetime_to_jd_ut(dt)
+        s_lon, m_lon = compute_sun_moon_longitudes_batch([sr_jd], ayanamsha="lahiri", backend="nasa")[0]
+        t_idx = _tithi_idx_from_lons(s_lon, m_lon)
+        cached_res = _resolve_amanta_lunar_month(sr_jd, t_idx, s_lon, m_lon, "lahiri", "nasa")
+
+        # Temporarily bypass cache by clearing & verifying against direct uncached result
+        _cached_year_new_moons.cache_clear()
+        fresh_nms = _cached_year_new_moons(dt.year, "lahiri", "nasa")
+        assert len(fresh_nms) >= 13
+        recomputed = _resolve_amanta_lunar_month(sr_jd, t_idx, s_lon, m_lon, "lahiri", "nasa")
+        assert cached_res == recomputed
+
+        # Verify against independent fallback formula directly on preceding New Moon
+        elong = (m_lon - s_lon) % 360.0
+        approx_nm = sr_jd - max(0.0, elong / 12.19075)
+        probes = [approx_nm - 1.5 + 0.75 * i for i in range(5)]
+        probe_lons = compute_sun_moon_longitudes_batch(probes, ayanamsha="lahiri", backend="nasa")
+        lo, hi = probes[0], probes[-1]
+        for k in range(len(probes) - 1):
+            d0 = ((probe_lons[k][1] - probe_lons[k][0] + 180.0) % 360.0) - 180.0
+            d1 = ((probe_lons[k + 1][1] - probe_lons[k + 1][0] + 180.0) % 360.0) - 180.0
+            if d0 <= 0.0 <= d1:
+                lo, hi = probes[k], probes[k + 1]
+                break
+        for _ in range(16):
+            mid = 0.5 * (lo + hi)
+            sm, mm = compute_sun_moon_longitudes_batch([mid], ayanamsha="lahiri", backend="nasa")[0]
+            if (((mm - sm + 180.0) % 360.0) - 180.0) < 0.0:
+                lo = mid
+            else:
+                hi = mid
+        nm_sun, _ = compute_sun_moon_longitudes_batch([0.5 * (lo + hi)], ayanamsha="lahiri", backend="nasa")[0]
+        expected_amanta = (int(nm_sun // 30.0) % 12 + 1) % 12
+        assert cached_res[0] == expected_amanta, f"Mismatch on {iso}: got {cached_res[0]} vs {expected_amanta}"
+
+    # Verify 8-way solver matches reference NASA JPL Tithi/Nakshatra segment continuity
+    p = compute_day_panchang(
+        date_str="2026-12-26",
+        lat=37.3688,
+        lon=-122.0363,
+        tz_name="America/Los_Angeles",
+        city_label="Bay Area, CA",
+        backend="nasa",
+    )
+    assert len(p["tithis"]) >= 1 and p["tithis"][0]["full_name"] == "Krishna Chaturthi"
+    assert len(p["nakshatras"]) >= 1 and p["nakshatras"][0]["name"] == "Ashlesha"
+    for limb in ("tithis", "nakshatras", "yogas", "karanas", "moon_rashis"):
+        segs = p[limb]
+        for i in range(len(segs) - 1):
+            assert segs[i]["end_iso"] == segs[i + 1]["start_iso"], f"{limb} discontinuity at {i}"
+
+    # Verify Adhika Masa (May-Jun 2026 Adhika Jyeshtha has 2 consecutive New Moons with same amanta_idx=2)
+    nms_2026 = _cached_year_new_moons(2026, "lahiri", "nasa")
+    jyeshtha_nms = [idx for (_, idx) in nms_2026 if idx == 2]
+    assert len(jyeshtha_nms) >= 2
+
+    # Verify ayanamsha cache isolation and cache hits
+    _cached_year_new_moons.cache_clear()
+    nm_lahiri = _cached_year_new_moons(2026, "lahiri", "nasa")
+    nm_raman = _cached_year_new_moons(2026, "raman", "nasa")
+    assert nm_lahiri != nm_raman
+    hits_before = _cached_year_new_moons.cache_info().hits
+    assert _cached_year_new_moons(2026, "lahiri", "nasa") == nm_lahiri
+    assert _cached_year_new_moons.cache_info().hits == hits_before + 1
+
+
+def test_panchang_week_endpoint() -> None:
+    client = TestClient(app)
+
+    r = client.get("/api/panchang/bay-area/week?date=2026-12-26&days=7")
+    assert r.status_code == 200
+    assert "max-age=300" in r.headers.get("cache-control", "")
+    body = r.json()
+    assert body["start_date"] == "2026-12-26"
+    assert body["city"]["slug"] == "bay-area"
+    assert len(body["days"]) == 7
+    assert [d["date"] for d in body["days"]] == [
+        "2026-12-26",
+        "2026-12-27",
+        "2026-12-28",
+        "2026-12-29",
+        "2026-12-30",
+        "2026-12-31",
+        "2027-01-01",
+    ]
+
+    r_short = client.get("/api/panchang/bay-area/week?date=2026-12-26&days=3")
+    assert r_short.status_code == 200
+    assert len(r_short.json()["days"]) == 3
+
+    # Invalid format, out-of-range dates, days bounds, unknown city
+    assert client.get("/api/panchang/bay-area/week?date=not-a-date").status_code == 422
+    assert client.get("/api/panchang/bay-area/week?date=9999-12-30").status_code == 422
+    assert client.get("/api/panchang/bay-area/week?date=1849-12-28").status_code == 422
+    assert client.get("/api/panchang/bay-area/week?date=2150-01-18").status_code == 422
+    assert client.get("/api/panchang/bay-area/week?days=8").status_code == 422
+    assert client.get("/api/panchang/bay-area/week?days=0").status_code == 422
+    assert client.get("/api/panchang/nonexistent-city/week").status_code == 404

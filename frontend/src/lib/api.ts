@@ -72,6 +72,16 @@ export async function fetchCityPanchang(citySlug: string, dateStr?: string): Pro
   return apiFetch(`/api/panchang/${encodeURIComponent(citySlug)}${qs}`);
 }
 
+export async function fetchCityPanchangWeek(
+  citySlug: string,
+  dateStr?: string,
+  days = 7
+): Promise<{ city: FlagshipCity; start_date: string; days: PanchangResponse[] }> {
+  const sp = new URLSearchParams({ days: String(days) });
+  if (dateStr) sp.set('date', dateStr);
+  return apiFetch(`/api/panchang/${encodeURIComponent(citySlug)}/week?${sp.toString()}`);
+}
+
 export async function fetchCoordsPanchang(params: {
   lat: number;
   lon: number;

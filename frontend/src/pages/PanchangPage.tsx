@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Calendar, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Share2, Sparkles, Users } from 'lucide-react';
+import { Calendar, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Share2, Sparkles } from 'lucide-react';
 import { CitySelector } from '../components/CitySelector';
+import { FamilyPackSpotlight } from '../components/FamilyPackSpotlight';
 import { FestivalAlertBar } from '../components/FestivalAlertBar';
 import { ShareCardModal } from '../components/ShareCardModal';
 import { SolarTimeline } from '../components/SolarTimeline';
@@ -12,6 +13,7 @@ import {
   cityTodayIso,
   peekCachedPanchang,
   prefetchCityPanchang,
+  prefetchCityWeek,
   saveGuestCitySlug,
   setCachedPanchang,
   shiftDateIso,
@@ -122,13 +124,17 @@ export const PanchangPage: React.FC<PanchangPageProps> = ({ cities, initialCityS
       : activeCityObj?.timezone || data?.timezone
   );
 
-  // Silently prefetch tomorrow for flagship cities once current view settles
+  // Silently prefetch full 7-day strip in 1 background call (+ adjacent day when outside strip)
   useEffect(() => {
     if (isCustomPlace || !currentDataDate || loading) return;
     const timer = window.setTimeout(() => {
+      prefetchCityWeek(citySlug, weekBaseDate);
       const nextIso = shiftDateIso(currentDataDate, 1);
-      prefetchCityPanchang(citySlug, nextIso === weekBaseDate ? '' : nextIso);
-    }, 400);
+      const stripEndIso = shiftDateIso(weekBaseDate, 6);
+      if (currentDataDate < weekBaseDate || currentDataDate >= stripEndIso) {
+        prefetchCityPanchang(citySlug, nextIso === weekBaseDate ? '' : nextIso);
+      }
+    }, 250);
     return () => window.clearTimeout(timer);
   }, [isCustomPlace, citySlug, currentDataDate, loading, weekBaseDate]);
 
@@ -368,6 +374,8 @@ export const PanchangPage: React.FC<PanchangPageProps> = ({ cities, initialCityS
             </div>
           </section>
 
+          <FamilyPackSpotlight cityShortName={activeCityShort} />
+
           {featuredFestival && (
             <section className="alert-banner" aria-label="Upcoming festival and date alert">
               <div>
@@ -459,23 +467,11 @@ export const PanchangPage: React.FC<PanchangPageProps> = ({ cities, initialCityS
             </div>
           </section>
 
-          <section className="editorial-card editorial-card--subtle" aria-label="Family timing and planetary horas actions">
-            <div className="btn-row" style={{ justifyContent: 'space-between' }}>
-              <div className="btn-row">
-                <a
-                  id="cta-open-daily"
-                  href="/daily"
-                  className="btn-primary"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    navigateTo('/daily');
-                  }}
-                >
-                  <Users size={17} />
-                  See Green / Amber / Red for Your Family
-                </a>
-              </div>
-
+          <section className="editorial-card editorial-card--subtle" aria-label="24 planetary horas">
+            <div className="btn-row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ fontSize: 13.5, color: 'var(--ink-secondary)' }}>
+                Day &amp; night planetary hours (Chaldean sequence from local sunrise).
+              </span>
               <button
                 id="btn-toggle-horas"
                 type="button"

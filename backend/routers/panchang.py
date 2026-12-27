@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import copy
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta
 from functools import lru_cache
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -58,7 +58,7 @@ async def api_search_places(
     return {"query": q, "results": results}
 
 
-@lru_cache(maxsize=256)
+@lru_cache(maxsize=512)
 def _cached_compute_day_panchang(
     date_str: str,
     lat_r: float,
@@ -81,12 +81,16 @@ def _cached_compute_day_panchang(
 
 
 def warm_flagship_cities_cache() -> None:
-    """Pre-warm today's Panchang cache for all flagship metros in the background."""
+    """Pre-warm today + next 6 days of Panchang cache for all flagship metros in the background."""
     try:
         settings = get_settings()
-        for city_obj in list_flagship_cities():
+        cities = list_flagship_cities()
+        city_today: dict[str, str] = {}
+        # Pass 1: warm today (offset 0) for all flagship cities first
+        for city_obj in cities:
             try:
                 target_date = datetime.now(ZoneInfo(city_obj["timezone"])).date().isoformat()
+                city_today[city_obj["slug"]] = target_date
                 _cached_compute_day_panchang(
                     target_date,
                     round(city_obj["lat"], 3),
@@ -99,6 +103,32 @@ def warm_flagship_cities_cache() -> None:
             except Exception:
                 logger.warning("Panchang warmup failed for %s", city_obj.get("slug"), exc_info=True)
                 continue
+        # Pass 2: warm offsets +1..+6 so the 7-day strip is hot immediately
+        for city_obj in cities:
+            base_iso = city_today.get(city_obj["slug"])
+            if not base_iso:
+                continue
+            base_d = datetime.strptime(base_iso, "%Y-%m-%d").date()
+            for offset in range(1, 7):
+                try:
+                    d_iso = (base_d + timedelta(days=offset)).isoformat()
+                    _cached_compute_day_panchang(
+                        d_iso,
+                        round(city_obj["lat"], 3),
+                        round(city_obj["lon"], 3),
+                        city_obj["timezone"],
+                        city_obj["name"],
+                        "lahiri",
+                        settings.ephemeris_backend,
+                    )
+                except Exception:
+                    logger.warning(
+                        "Panchang week warmup failed for %s +%dd",
+                        city_obj.get("slug"),
+                        offset,
+                        exc_info=True,
+                    )
+                    continue
     except Exception:
         logger.warning("Panchang warmup aborted", exc_info=True)
         return
@@ -188,6 +218,48 @@ def api_city_panchang(
     data["city"] = city_obj
     response.headers["Cache-Control"] = "public, max-age=300"
     return data
+
+
+@router.get(
+    "/panchang/{city}/week",
+    dependencies=[Depends(require_rate_limit("panchang_week", max_requests=60, window_seconds=60))],
+)
+def api_city_panchang_week(
+    city: str,
+    response: Response,
+    date: str | None = Query(default=None),
+    days: int = Query(default=7, ge=1, le=7),
+    ayanamsha: str = Query(default="lahiri", pattern="^(lahiri|kp|raman)$"),
+) -> dict[str, Any]:
+    city_obj = get_city_by_slug(city)
+    if not city_obj:
+        raise HTTPException(status_code=404, detail=f"Unknown city slug: {city}")
+    start_date = _validate_date_or_today(date, city_obj["timezone"])
+    base_d = datetime.strptime(start_date, "%Y-%m-%d").date()
+    if base_d.year < 1851 or (base_d.year > 2148):
+        raise HTTPException(status_code=422, detail="Date out of supported ephemeris range (1851–2148).")
+    end_d = base_d + timedelta(days=days - 1)
+    if end_d.year > 2148:
+        raise HTTPException(status_code=422, detail="Date range exceeds supported ephemeris range (1851–2148).")
+    settings = get_settings()
+    items: list[dict[str, Any]] = []
+    for offset in range(days):
+        d_iso = (base_d + timedelta(days=offset)).isoformat()
+        day_data = copy.deepcopy(
+            _cached_compute_day_panchang(
+                d_iso,
+                round(city_obj["lat"], 3),
+                round(city_obj["lon"], 3),
+                city_obj["timezone"],
+                city_obj["name"],
+                ayanamsha,
+                settings.ephemeris_backend,
+            )
+        )
+        day_data["city"] = city_obj
+        items.append(day_data)
+    response.headers["Cache-Control"] = "public, max-age=300"
+    return {"city": city_obj, "start_date": start_date, "days": items}
 
 
 @router.get("/panchang/{city}/card.png")

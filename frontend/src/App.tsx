@@ -29,6 +29,7 @@ const AppShell: React.FC = () => {
   const pathname = usePathname();
   const [cities, setCities] = useState<FlagshipCity[]>(FALLBACK_CITIES);
   const [user, setUser] = useState<AuthUser | null>(null);
+  const [authResolved, setAuthResolved] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
 
@@ -41,7 +42,8 @@ const AppShell: React.FC = () => {
 
     fetchAuthMe()
       .then((res) => setUser(res.user))
-      .catch(() => undefined);
+      .catch(() => undefined)
+      .finally(() => setAuthResolved(true));
   }, []);
 
   const handleLogout = () => {
@@ -52,7 +54,14 @@ const AppShell: React.FC = () => {
     const clean = pathname.replace(/\/+$/, '') || '/';
 
     if (clean === '/daily') {
-      return <DailyFamilyPage cities={cities} user={user} onOpenAuth={() => setAuthOpen(true)} />;
+      return (
+        <DailyFamilyPage
+          cities={cities}
+          user={user}
+          authResolved={authResolved}
+          onOpenAuth={() => setAuthOpen(true)}
+        />
+      );
     }
     if (clean === '/manglik') {
       return <ManglikPage user={user} />;

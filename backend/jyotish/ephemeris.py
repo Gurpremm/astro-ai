@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import os
 from datetime import datetime, timedelta, timezone
-from typing import Any, Sequence
+from functools import lru_cache
+from types import MappingProxyType
+from typing import Any, Mapping, Sequence
 
 VALID_BACKENDS = ("nasa", "swisseph")
 AYANAMSHA_MODES = ("lahiri", "raman", "krishnamurti", "tropical")
@@ -144,6 +146,18 @@ def compute_sun_moon_longitudes_batch(
     return ephemeris_nasa.compute_sun_moon_longitudes_batch(jd_uts, ayanamsha=ayanamsha)
 
 
+@lru_cache(maxsize=64)
+def get_cached_year_sun_events_map(
+    year: int,
+    lat_r: float,
+    lon_r: float,
+    tz_name: str,
+    backend: str,
+) -> Mapping[str, tuple[float, float, float]]:
+    """Shared cached annual sunrise/sunset/next_sunrise map keyed by YYYY-MM-DD."""
+    return MappingProxyType(compute_year_sun_events_map(year, lat_r, lon_r, tz_name, backend=backend))
+
+
 def compute_day_sun_events(
     date_str: str,
     lat: float,
@@ -158,6 +172,16 @@ def compute_day_sun_events(
         from . import ephemeris_swisseph
 
         return ephemeris_swisseph.compute_day_sun_events(date_str, lat, lon, tz_name)
+
+    clean_date = date_str.strip()
+    if len(clean_date) >= 4 and clean_date[:4].isdigit():
+        year = int(clean_date[:4])
+        sun_map = get_cached_year_sun_events_map(year, round(lat, 3), round(lon, 3), tz_name, selected)
+        hit = sun_map.get(clean_date)
+        if hit is not None:
+            sr, ss, nsr = hit
+            if 0.0 < (ss - sr) < 1.5 and 0.5 < (nsr - sr) < 1.5:
+                return hit
 
     from . import ephemeris_nasa
 

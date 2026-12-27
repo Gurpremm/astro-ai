@@ -4,15 +4,15 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta
 from functools import lru_cache
-from typing import Any
+from typing import Any, Mapping
 from zoneinfo import ZoneInfo
 
 from .constants import norm_deg
 from .ephemeris import (
     compute_day_sun_events,
     compute_sun_moon_longitudes_batch,
-    compute_year_sun_events_map,
     datetime_to_jd_ut,
+    get_cached_year_sun_events_map,
     get_ephemeris_backend,
     jd_ut_to_datetime,
 )
@@ -103,20 +103,13 @@ def _solve_targets_batch(
     return [0.5 * (item[0] + item[1]) for item in state]
 
 
-@lru_cache(maxsize=64)
-def _year_sun_events_map(
-    year: int, lat_r: float, lon_r: float, tz_name: str, backend: str
-) -> dict[str, tuple[float, float, float]]:
-    return compute_year_sun_events_map(year, lat_r, lon_r, tz_name, backend=backend)
-
-
 def _lookup_sun_events(
     d_iso: str,
     lat_r: float,
     lon_r: float,
     tz_name: str,
     backend: str,
-    sun_map: dict[str, tuple[float, float, float]] | None = None,
+    sun_map: Mapping[str, tuple[float, float, float]] | None = None,
 ) -> tuple[float, float, float]:
     if sun_map:
         hit = sun_map.get(d_iso)
@@ -322,7 +315,7 @@ def _pick_tithi_date_local(
     tz: ZoneInfo,
     tz_name: str,
     backend: str,
-    sun_map: dict[str, tuple[float, float, float]] | None = None,
+    sun_map: Mapping[str, tuple[float, float, float]] | None = None,
 ) -> tuple[date, dict[str, Any]]:
     t_start = ev["t_start"]
     t_end = ev["t_end"]
@@ -425,7 +418,7 @@ def _pick_tithi_date_local(
 def _compute_location_dates(year: int, lat_r: float, lon_r: float, tz_name: str, backend: str) -> list[dict[str, Any]]:
     tz = ZoneInfo(tz_name)
     astro = _cached_year_astronomical_events(year, backend)
-    sun_map = _year_sun_events_map(year, lat_r, lon_r, tz_name, backend)
+    sun_map = get_cached_year_sun_events_map(year, lat_r, lon_r, tz_name, backend)
     results: list[dict[str, Any]] = []
 
     sank_jd = astro["sankranti_jd"]
@@ -481,7 +474,7 @@ def _cached_year_festivals(
     if tz_name == NEW_DELHI_REF[2]:
         india_list = local_list
     else:
-        india_list = _compute_location_dates(year, round(NEW_DELHI_REF[0], 2), round(NEW_DELHI_REF[1], 2), NEW_DELHI_REF[2], backend)
+        india_list = _compute_location_dates(year, round(NEW_DELHI_REF[0], 3), round(NEW_DELHI_REF[1], 3), NEW_DELHI_REF[2], backend)
 
     india_by_key = {(f["slug"], f["cycle_uid"]): f for f in india_list}
     enriched: list[dict[str, Any]] = []
@@ -530,7 +523,7 @@ def get_festivals_for_year(
 ) -> list[dict[str, Any]]:
     """Return cached full-year festival & Ekadashi calendar with India IST date-split comparisons."""
     selected = get_ephemeris_backend(backend)
-    return [dict(item) for item in _cached_year_festivals(int(year), round(lat, 2), round(lon, 2), tz_name, selected)]
+    return [dict(item) for item in _cached_year_festivals(int(year), round(lat, 3), round(lon, 3), tz_name, selected)]
 
 
 def get_upcoming_festivals(

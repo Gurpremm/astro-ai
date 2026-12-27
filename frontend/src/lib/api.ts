@@ -238,7 +238,7 @@ export async function fetchUserPurchases(): Promise<{ purchases: UserPurchase[] 
 }
 
 export async function joinBillingWaitlist(payload: {
-  product_code: 'founding_annual' | 'manglik_pdf';
+  product_code: 'founding_annual' | 'manglik_pdf' | 'festival_alerts';
   email: string;
   billing_country: string;
   source_route: string;

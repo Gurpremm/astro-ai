@@ -313,6 +313,130 @@
   font-weight: 600;
 }
 
+/* ---------------- 7-Day Strip & Festival Alert Bar ---------------- */
+
+.week-strip {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 16px;
+}
+
+.week-day-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 0;
+  padding: 8px 4px 6px;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  color: var(--ink-secondary);
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.week-day-btn:hover {
+  border-color: var(--border-strong);
+  background: var(--bg-subtle);
+  color: var(--ink-primary);
+}
+
+.week-day-btn--active {
+  border-color: var(--ink-primary);
+  background: var(--ink-primary);
+  color: #fff;
+}
+
+.week-day-label {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  line-height: 1.2;
+}
+
+.week-day-num {
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.week-day-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: transparent;
+}
+
+.week-day-dot--active {
+  background: var(--accent-vermilion);
+}
+
+.week-day-btn--active .week-day-dot--active {
+  background: #f6c97a;
+}
+
+.festival-alert-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  margin-bottom: 18px;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  font-size: 13.5px;
+  color: var(--ink-secondary);
+}
+
+.festival-alert-bar--done {
+  justify-content: flex-start;
+  background: var(--positive-bg);
+  border-color: var(--positive-border);
+  color: var(--positive-ink);
+}
+
+.festival-alert-copy {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.festival-alert-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 1 auto;
+}
+
+.festival-alert-input {
+  width: 210px;
+  min-height: 36px;
+  padding: 6px 10px;
+  font-size: 13px;
+}
+
+.festival-alert-btn {
+  min-height: 36px;
+  padding: 6px 14px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.festival-alert-error {
+  width: 100%;
+  font-size: 12.5px;
+  color: var(--danger-ink);
+}
+
 .editorial-card--subtle {
   background: var(--bg-subtle);
 }
@@ -1307,6 +1431,39 @@
   .page-header-actions,
   .page-header-actions .btn-whatsapp {
     width: 100%;
+  }
+
+  .week-strip {
+    gap: 4px;
+  }
+
+  .week-day-btn {
+    padding: 7px 2px 5px;
+  }
+
+  .week-day-label {
+    font-size: 9px;
+    letter-spacing: 0.02em;
+  }
+
+  .week-day-num {
+    font-size: 13.5px;
+  }
+
+  .festival-alert-controls {
+    width: 100%;
+  }
+
+  .festival-alert-input {
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 0;
+    min-height: 44px;
+    font-size: 16px;
+  }
+
+  .festival-alert-btn {
+    min-height: 44px;
   }
 
   .btn-row .btn-primary,

@@ -472,8 +472,14 @@ def compute_year_sun_events_map(
     for idx in range(len(rise_jds) - 1):
         r_jd = rise_jds[idx]
         next_r_jd = rise_jds[idx + 1]
+        if not (0.5 < (next_r_jd - r_jd) < 1.5):
+            continue
         s_idx = bisect.bisect_right(set_jds, r_jd)
-        s_jd = set_jds[s_idx] if s_idx < len(set_jds) and set_jds[s_idx] < next_r_jd else (r_jd + 0.5)
+        if s_idx >= len(set_jds) or set_jds[s_idx] >= next_r_jd:
+            continue
+        s_jd = set_jds[s_idx]
+        if not (0.0 < (s_jd - r_jd) < 1.5):
+            continue
         d_local = (_J2000_UTC + timedelta(seconds=round((r_jd - _J2000_JD) * 86400.0))).astimezone(tz).date()
         out.setdefault(d_local.isoformat(), (r_jd, s_jd, next_r_jd))
     return out

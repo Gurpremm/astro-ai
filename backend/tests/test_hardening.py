@@ -407,3 +407,64 @@ def test_alembic_0001_0002_roundtrip_and_funnel_report(isolated_env) -> None:
     parsed = json.loads(rep.stdout)
     assert "totals" in parsed and "events_window" in parsed
     assert "@" not in rep.stdout
+
+
+def test_festival_alerts_waitlist_and_shared_sun_map(isolated_env) -> None:
+    TestSession, _ = isolated_env
+    client = TestClient(app)
+
+    # Whitespace-trimmed festival_alerts signup succeeds and upserts cleanly
+    r1 = client.post(
+        "/api/billing/waitlist",
+        json={
+            "product_code": "festival_alerts",
+            "email": "  alerts@example.com  ",
+            "billing_country": "US",
+            "source_route": "/panchang/bay-area",
+        },
+    )
+    assert r1.status_code == 200 and r1.json()["product_code"] == "festival_alerts"
+
+    r2 = client.post(
+        "/api/billing/waitlist",
+        json={
+            "product_code": "festival_alerts",
+            "email": "alerts@example.com",
+            "billing_country": "CA",
+            "source_route": "/panchang/toronto",
+        },
+    )
+    assert r2.status_code == 200
+
+    bad = client.post(
+        "/api/billing/waitlist",
+        json={"product_code": "unknown_product", "email": "alerts@example.com"},
+    )
+    assert bad.status_code == 422
+
+    with TestSession() as db:
+        rows = db.query(WaitlistSignup).filter(WaitlistSignup.product_code == "festival_alerts").all()
+        assert len(rows) == 1
+        assert rows[0].email == "alerts@example.com"
+        assert rows[0].billing_country == "CA"
+        events = db.query(AnalyticsEvent).filter(AnalyticsEvent.event_name == "waitlist_join").all()
+        assert len(events) == 1
+
+    # Shared cached annual sun map serves consecutive dates AND festival lookups from 1 cache miss
+    from backend.jyotish.ephemeris import compute_day_sun_events, get_cached_year_sun_events_map
+    from backend.jyotish.festivals import _cached_year_festivals, get_festivals_for_year
+
+    get_cached_year_sun_events_map.cache_clear()
+    _cached_year_festivals.cache_clear()
+    sr1, ss1, nsr1 = compute_day_sun_events("2026-12-26", 37.3688, -122.0363, "America/Los_Angeles", backend="nasa")
+    sr2, ss2, nsr2 = compute_day_sun_events("2026-12-29", 37.3688, -122.0363, "America/Los_Angeles", backend="nasa")
+    assert sr1 < ss1 < nsr1
+    assert sr2 < ss2 < nsr2
+    hits_before = get_cached_year_sun_events_map.cache_info().hits
+    get_festivals_for_year(2026, 37.3688, -122.0363, "America/Los_Angeles", backend="nasa")
+    assert get_cached_year_sun_events_map.cache_info().hits > hits_before
+
+    # High-latitude polar boundary date (Tromsø entering polar day) must NOT return multi-month day length
+    p_sr, p_ss, p_nsr = compute_day_sun_events("2026-05-18", 69.6492, 18.9553, "Europe/Oslo", backend="nasa")
+    assert 0.0 < (p_ss - p_sr) < 1.5
+    assert 0.5 < (p_nsr - p_sr) < 1.5

@@ -1,72 +1,32 @@
 import React, { useEffect, useState } from 'react';
 import { Calendar, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Share2, Sparkles, Users } from 'lucide-react';
 import { CitySelector } from '../components/CitySelector';
+import { FestivalAlertBar } from '../components/FestivalAlertBar';
 import { ShareCardModal } from '../components/ShareCardModal';
 import { SolarTimeline } from '../components/SolarTimeline';
+import { WeekStrip } from '../components/WeekStrip';
 import { trackEvent } from '../lib/analytics';
 import { fetchCityPanchang, fetchCoordsPanchang } from '../lib/api';
+import {
+  buildCityRequestKey,
+  cityTodayIso,
+  peekCachedPanchang,
+  prefetchCityPanchang,
+  saveGuestCitySlug,
+  setCachedPanchang,
+  shiftDateIso,
+  touchCachedPanchang,
+} from '../lib/panchangCache';
 import { navigateTo } from '../lib/router';
 import type { FlagshipCity, PanchangResponse } from '../types/astro';
 
 interface PanchangPageProps {
   cities: FlagshipCity[];
   initialCitySlug: string;
+  userEmail?: string;
 }
 
-const MAX_CLIENT_CACHE = 64;
-const CLIENT_CACHE_TTL_MS = 5 * 60 * 1000;
-
-interface CachedEntry {
-  data: PanchangResponse;
-  cachedAt: number;
-}
-
-const panchangClientCache = new Map<string, CachedEntry>();
-
-function cityTodayIso(tzName?: string): string {
-  try {
-    return new Intl.DateTimeFormat('en-CA', {
-      timeZone: tzName || undefined,
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    }).format(new Date());
-  } catch {
-    return new Date().toISOString().slice(0, 10);
-  }
-}
-
-function getCachedPanchang(key: string, isTodayRequest: boolean): PanchangResponse | undefined {
-  const entry = panchangClientCache.get(key);
-  if (!entry) return undefined;
-  const expired = Date.now() - entry.cachedAt > CLIENT_CACHE_TTL_MS;
-  const rolledMidnight = isTodayRequest && entry.data.date !== cityTodayIso(entry.data.timezone);
-  if (expired || rolledMidnight) {
-    panchangClientCache.delete(key);
-    return undefined;
-  }
-  // True LRU: refresh recency on read
-  panchangClientCache.delete(key);
-  panchangClientCache.set(key, entry);
-  return entry.data;
-}
-
-function setCachedPanchang(key: string, value: PanchangResponse): void {
-  if (panchangClientCache.has(key)) panchangClientCache.delete(key);
-  panchangClientCache.set(key, { data: value, cachedAt: Date.now() });
-  if (panchangClientCache.size > MAX_CLIENT_CACHE) {
-    const oldest = panchangClientCache.keys().next().value;
-    if (oldest) panchangClientCache.delete(oldest);
-  }
-}
-
-function shiftDateIso(dateStr: string, deltaDays: number): string {
-  const [y, m, d] = dateStr.split('-').map(Number);
-  const dt = new Date(Date.UTC(y, m - 1, d + deltaDays));
-  return dt.toISOString().slice(0, 10);
-}
-
-export const PanchangPage: React.FC<PanchangPageProps> = ({ cities, initialCitySlug }) => {
+export const PanchangPage: React.FC<PanchangPageProps> = ({ cities, initialCitySlug, userEmail }) => {
   const normalizedRouteCity = initialCitySlug || 'bay-area';
   const [customState, setCustomState] = useState<{
     routeCity: string;
@@ -105,8 +65,9 @@ export const PanchangPage: React.FC<PanchangPageProps> = ({ cities, initialCityS
 
   useEffect(() => {
     let active = true;
-    const cached = getCachedPanchang(requestKey, isTodayRequest);
+    const cached = peekCachedPanchang(requestKey, isTodayRequest);
     if (cached) {
+      touchCachedPanchang(requestKey);
       trackEvent('page_view', window.location.pathname, customLat !== undefined ? 'custom_coords' : citySlug);
       return;
     }
@@ -143,15 +104,40 @@ export const PanchangPage: React.FC<PanchangPageProps> = ({ cities, initialCityS
     };
   }, [requestKey, citySlug, customLat, customLon, customTz, customName, dateStr, isTodayRequest]);
 
-  const cachedNow = getCachedPanchang(requestKey, isTodayRequest);
+  const cachedNow = peekCachedPanchang(requestKey, isTodayRequest);
   const data = cachedNow ?? fetchState.data;
   const loading = !cachedNow && fetchState.key !== requestKey;
   const error = cachedNow ? '' : fetchState.key === requestKey ? fetchState.error : '';
 
-  const activeDisplayCity =
-    data?.city_label ||
-    cities.find((c) => c.slug === citySlug)?.name ||
-    'Bay Area, CA';
+  const currentDataDate = data?.date;
+  const activeCityObj = cities.find((c) => c.slug === citySlug);
+  const activeDisplayCity = data?.city_label || activeCityObj?.name || 'Bay Area, CA';
+  const activeCityShort = activeCityObj?.short_name || activeDisplayCity.split(',')[0];
+  const activeCityCountry = activeCityObj?.country || 'US';
+
+  const isCustomPlace = customPlace !== null;
+  const weekBaseDate = cityTodayIso(
+    isCustomPlace
+      ? customPlace.timezone || (fetchState.key === requestKey ? data?.timezone : undefined)
+      : activeCityObj?.timezone || data?.timezone
+  );
+
+  // Silently prefetch tomorrow for flagship cities once current view settles
+  useEffect(() => {
+    if (isCustomPlace || !currentDataDate || loading) return;
+    const timer = window.setTimeout(() => {
+      const nextIso = shiftDateIso(currentDataDate, 1);
+      prefetchCityPanchang(citySlug, nextIso === weekBaseDate ? '' : nextIso);
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [isCustomPlace, citySlug, currentDataDate, loading, weekBaseDate]);
+
+  const cachedTodayData = !isCustomPlace
+    ? peekCachedPanchang(buildCityRequestKey(citySlug, ''), true)
+    : undefined;
+  const weekFestivals = loading
+    ? []
+    : cachedTodayData?.upcoming_festivals ?? data?.upcoming_festivals;
 
   const t0 = data?.tithis?.[0];
   const n0 = data?.nakshatras?.[0];
@@ -213,6 +199,7 @@ export const PanchangPage: React.FC<PanchangPageProps> = ({ cities, initialCityS
           onSelectCitySlug={(slug) => {
             setCustomState(null);
             setDateState({ routeKey: `city:${slug}`, value: '' });
+            saveGuestCitySlug(slug);
             trackEvent('city_switch', `/panchang/${slug}`, slug);
             navigateTo(`/panchang/${slug}`);
           }}
@@ -273,6 +260,22 @@ export const PanchangPage: React.FC<PanchangPageProps> = ({ cities, initialCityS
           </button>
         </div>
       </div>
+
+      {data && (
+        <WeekStrip
+          baseDateIso={weekBaseDate}
+          selectedDateIso={dateStr || data.date}
+          festivals={weekFestivals}
+          onSelectDate={(iso) => {
+            setDateState({ routeKey: activeRouteKey, value: iso === weekBaseDate ? '' : iso });
+          }}
+          onPrefetchDate={
+            customPlace
+              ? undefined
+              : (iso) => prefetchCityPanchang(citySlug, iso === weekBaseDate ? '' : iso)
+          }
+        />
+      )}
 
       {error && <div className="error-banner">{error}</div>}
 
@@ -391,6 +394,15 @@ export const PanchangPage: React.FC<PanchangPageProps> = ({ cities, initialCityS
                 US vs India Breakdown
               </a>
             </section>
+          )}
+
+          {!customPlace && (
+            <FestivalAlertBar
+              citySlug={citySlug}
+              cityShortName={activeCityShort}
+              country={activeCityCountry}
+              userEmail={userEmail}
+            />
           )}
 
           <section className="window-grid" aria-label="Auspicious and caution timing windows">

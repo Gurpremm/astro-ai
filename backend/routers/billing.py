@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -38,10 +38,15 @@ class CheckoutRequest(BaseModel):
 class WaitlistRequest(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
-    product_code: str = Field(..., pattern="^(founding_annual|manglik_pdf)$")
+    product_code: str = Field(..., pattern="^(founding_annual|manglik_pdf|festival_alerts)$")
     email: str = Field(..., min_length=5, max_length=255, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
     billing_country: str = Field(default="US", min_length=2, max_length=4)
     source_route: str = Field(default="/daily", max_length=256)
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def _strip_email(cls, v: Any) -> Any:
+        return v.strip() if isinstance(v, str) else v
 
 
 @router.get("/config")
@@ -95,9 +100,11 @@ def api_join_waitlist(
 ) -> dict[str, Any]:
     norm_email = normalize_email(req.email)
     country = req.billing_country.strip().upper()[:4] or "US"
-    route = (req.source_route or "/daily").strip()[:256]
+    raw_route = (req.source_route or "/daily").strip()[:256]
+    route = raw_route if raw_route.startswith("/") and "@" not in raw_route else "/daily"
     eh = email_hash(norm_email)
     now = datetime.now(timezone.utc)
+    created = False
 
     existing = (
         db.query(WaitlistSignup)
@@ -123,6 +130,7 @@ def api_join_waitlist(
         db.add(row)
         try:
             db.commit()
+            created = True
         except IntegrityError:
             db.rollback()
             existing = (
@@ -139,16 +147,17 @@ def api_join_waitlist(
                 existing.updated_at = now
                 db.commit()
 
-    db.add(
-        AnalyticsEvent(
-            event_name="waitlist_join",
-            route=route,
-            city_slug="",
-            anon_hash=eh[:32],
-            meta_json=json.dumps({"product_code": req.product_code, "country": country}),
+    if created:
+        db.add(
+            AnalyticsEvent(
+                event_name="waitlist_join",
+                route=route,
+                city_slug="",
+                anon_hash=eh[:32],
+                meta_json=json.dumps({"product_code": req.product_code, "country": country}),
+            )
         )
-    )
-    db.commit()
+        db.commit()
     return {"joined": True, "product_code": req.product_code}
 
 

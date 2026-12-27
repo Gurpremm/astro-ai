@@ -5,6 +5,7 @@ import { BrandProvider } from './components/BrandProvider';
 import { Footer } from './components/Footer';
 import { TopNav } from './components/TopNav';
 import { fetchAuthMe, fetchCities, logoutSession } from './lib/api';
+import { getSavedGuestCitySlug } from './lib/panchangCache';
 import { usePathname } from './lib/router';
 import { DailyFamilyPage } from './pages/DailyFamilyPage';
 import { FestivalPage } from './pages/FestivalPage';
@@ -86,11 +87,14 @@ const AppShell: React.FC = () => {
 
     const panchangMatch = clean.match(/^\/panchang\/([a-z0-9-]+)$/);
     if (panchangMatch) {
-      return <PanchangPage cities={cities} initialCitySlug={panchangMatch[1]} />;
+      return <PanchangPage cities={cities} initialCitySlug={panchangMatch[1]} userEmail={user?.email} />;
     }
 
-    const defaultCity = user?.home_city_slug || 'bay-area';
-    return <PanchangPage cities={cities} initialCitySlug={defaultCity} />;
+    const defaultCity =
+      user?.home_city_slug ||
+      getSavedGuestCitySlug(cities.map((c) => c.slug)) ||
+      'bay-area';
+    return <PanchangPage cities={cities} initialCitySlug={defaultCity} userEmail={user?.email} />;
   };
 
   return (

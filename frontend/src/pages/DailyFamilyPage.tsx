@@ -7,6 +7,7 @@ import { PlaceAutocomplete } from '../components/PlaceAutocomplete';
 import { TrafficLightBadge } from '../components/TrafficLightBadge';
 import { useBrandConfig } from '../config/brand';
 import { trackEvent } from '../lib/analytics';
+import { formatOrdinal, normalizeTimingScore } from '../lib/format';
 import {
   ApiError,
   computeFamilyTiming,
@@ -134,6 +135,7 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
   const [explanations, setExplanations] = useState<Record<string, { text: string; loading: boolean }>>({});
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [userProfilesLoadedFor, setUserProfilesLoadedFor] = useState<string | null>(null);
+  const [accountProfileCount, setAccountProfileCount] = useState(0);
 
   const prevUserIdRef = useRef<string | null>(null);
   const syncInFlightRef = useRef(false);
@@ -142,9 +144,11 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
   const mountedRef = useRef(true);
 
   const isFounding = Boolean(user?.founding_member_active);
+  const waitlistMode = cfg.configLoaded && !cfg.stripeConfigured;
   const maxMembers = isFounding ? 5 : 1;
   const realMembers = members.filter((m) => !String(m.id || '').startsWith('sample-'));
   const isSampleView = members.length > 0 && members.every((m) => String(m.id || '').startsWith('sample-'));
+  const hasSavedPersonalProfile = isSampleView && (user ? accountProfileCount > 0 : readGuestStorage().length > 0);
   const canPickAnyDate = isFounding || isSampleView;
   const atFreeCap = !isFounding && realMembers.length >= 1;
   const userProfilesReady = !user || userProfilesLoadedFor === user.id;
@@ -205,6 +209,7 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
     const timer = window.setTimeout(() => {
       if (prevId && !currId) {
         setMembers(stored);
+        setAccountProfileCount(0);
         setTiming(null);
         setExplanations({});
         setSyncNotice('');
@@ -273,6 +278,7 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
           const refreshed = await fetchMyFamily(user.home_city_slug || citySlug, syncDate);
           if (!active) return;
           setMembers(refreshed.profiles);
+          setAccountProfileCount(refreshed.profiles.length);
           setTiming(refreshed.timing);
           setSyncNotice(
             `Synced ${syncedCount} ${syncedCount === 1 ? 'profile' : 'profiles'} from this browser to your account.`
@@ -298,6 +304,7 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
       .then((res) => {
         if (!active) return;
         setMembers(res.profiles);
+        setAccountProfileCount(res.profiles.length);
         setTiming(res.timing);
         if (res.timing && (!dateStr || !user.founding_member_active)) setDateStr(res.timing.date);
       })
@@ -453,6 +460,7 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
         }
         const refreshed = await fetchMyFamily(citySlug, isFounding ? dateStr || undefined : undefined);
         setMembers(refreshed.profiles);
+        setAccountProfileCount(refreshed.profiles.length);
         setTiming(refreshed.timing);
         resetForm();
       } catch (err) {
@@ -508,6 +516,7 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
         await deleteFamilyProfile(memberId);
         const refreshed = await fetchMyFamily(citySlug, isFounding ? dateStr || undefined : undefined);
         setMembers(refreshed.profiles);
+        setAccountProfileCount(refreshed.profiles.length);
         setTiming(refreshed.timing);
       } catch (err) {
         setError(err instanceof ApiError ? err.message : 'Unable to remove profile.');
@@ -542,6 +551,38 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
 
   const activeCityName = timing?.city_label || cities.find((c) => c.slug === citySlug)?.name || 'Bay Area, CA';
 
+  useEffect(() => {
+    document.title = `Family Daily Timing — ${activeCityName} | ${cfg.brandName}`;
+  }, [activeCityName, cfg.brandName]);
+
+  const handleBackToMyChart = async () => {
+    setError('');
+    if (user) {
+      if (dateStr !== '') {
+        // Clearing dateStr triggers the [user, citySlug, dateStr] effect once (avoiding double fetch).
+        setDateStr('');
+        return;
+      }
+      setLoading(true);
+      try {
+        const refreshed = await fetchMyFamily(citySlug, undefined);
+        setMembers(refreshed.profiles);
+        setAccountProfileCount(refreshed.profiles.length);
+        setTiming(refreshed.timing);
+        if (refreshed.timing) setDateStr(refreshed.timing.date);
+      } catch (err) {
+        setError(err instanceof ApiError ? err.message : 'Unable to reload your saved profile.');
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
+    setDateStr('');
+    const stored = readGuestStorage().slice(0, 1);
+    setMembers(stored);
+    await refreshGuestTiming(stored, citySlug);
+  };
+
   return (
     <div className="page-container">
       <div className="page-header">
@@ -571,7 +612,9 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
                 className="btn-primary"
                 onClick={() => setCheckoutOpen(true)}
               >
-                Founding Family Pack — ${cfg.dailyFoundingPriceUsd}/yr
+                {waitlistMode
+                  ? `Family Pack Early Access — $${cfg.dailyFoundingPriceUsd}/yr`
+                  : `Founding Family Pack — $${cfg.dailyFoundingPriceUsd}/yr`}
               </button>
             )}
           </div>
@@ -622,7 +665,11 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
               onClick={() => setCheckoutOpen(true)}
             >
               <Lock size={14} aria-hidden="true" />
-              <span id="date-gate-hint">Future Dates — ${cfg.dailyFoundingPriceUsd}/yr</span>
+              <span id="date-gate-hint">
+                {waitlistMode
+                  ? `Future Dates · Early Access ($${cfg.dailyFoundingPriceUsd}/yr)`
+                  : `Future Dates — $${cfg.dailyFoundingPriceUsd}/yr`}
+              </span>
             </button>
           )}
         </div>
@@ -650,7 +697,9 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
                 onClick={() => setCheckoutOpen(true)}
               >
                 <Lock size={15} aria-hidden="true" />
-                Add Family #2–#5 — ${cfg.dailyFoundingPriceUsd}/yr
+                {waitlistMode
+                  ? `Reserve Family #2–#5 — $${cfg.dailyFoundingPriceUsd}/yr`
+                  : `Add Family #2–#5 — $${cfg.dailyFoundingPriceUsd}/yr`}
               </button>
             ) : (
               <button
@@ -765,6 +814,10 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
               </div>
             </div>
 
+            <p className="form-privacy-note">
+              Example date/time pre-filled — replace with your own. Saved only in this browser unless you sign in.
+            </p>
+
             <div className="btn-row" style={{ marginTop: 14 }}>
               <button id="btn-submit-add-member" type="submit" className="btn-primary">
                 {editingId ? 'Update & Recalculate' : 'Save & Compute Timing'}
@@ -782,6 +835,21 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
 
       {timing && (
         <>
+          {hasSavedPersonalProfile && (
+            <div className="info-banner" style={{ justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap' }}>
+              <span>Viewing 4-person sample demo — your personal chart is kept safe.</span>
+              <button
+                id="btn-back-to-my-chart"
+                type="button"
+                className="btn-secondary"
+                style={{ minHeight: 36, padding: '5px 12px', fontSize: 13 }}
+                onClick={() => void handleBackToMyChart()}
+              >
+                Back to My Chart
+              </button>
+            </div>
+          )}
+
           <HouseholdOverlapStrip timing={timing} />
 
           <section className="family-grid" aria-label="Family member daily cards">
@@ -792,9 +860,12 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
                 <article key={m.member_id || idx} className={`member-card member-card--${m.status}`}>
                   <div className="member-card-head">
                     <div>
-                      <h2 className="section-title" style={{ marginBottom: 2, fontSize: 22 }}>
-                        {m.name}
-                      </h2>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                        <h2 className="section-title" style={{ marginBottom: 2, fontSize: 22 }}>
+                          {m.name}
+                        </h2>
+                        {isSample && <span className="member-sample-pill">SAMPLE</span>}
+                      </div>
                       <div style={{ fontSize: 12.5, color: 'var(--ink-muted)' }}>
                         Moon: {m.natal_moon_sign} · {m.natal_nakshatra}
                       </div>
@@ -805,9 +876,9 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
                   <div className="member-micro-ledger">
                     <span>Tarabala #{m.tarabala.number} ({m.tarabala.name})</span>
                     <span>·</span>
-                    <span>Moon {m.chandrabala.house_from_moon}th</span>
+                    <span>Moon {formatOrdinal(m.chandrabala.house_from_moon)}</span>
                     <span>·</span>
-                    <span>Score {m.score}/10</span>
+                    <span>Score {normalizeTimingScore(m.score)}/10</span>
                   </div>
 
                   {m.lunar_birthday_today && (
@@ -906,7 +977,9 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
                 onClick={() => setCheckoutOpen(true)}
               >
                 <Lock size={14} aria-hidden="true" />
-                Unlock 5 Family Charts — ${cfg.dailyFoundingPriceUsd}/yr
+                {waitlistMode
+                  ? `Reserve 5 Charts — $${cfg.dailyFoundingPriceUsd}/yr`
+                  : `Unlock 5 Family Charts — $${cfg.dailyFoundingPriceUsd}/yr`}
               </button>
             </div>
           )}
@@ -916,12 +989,20 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
       <section className="editorial-card" aria-label="Founding Member Daily Pass">
         <div className="controls-bar" style={{ marginBottom: 0 }}>
           <div style={{ maxWidth: 640 }}>
-            <div className="eyebrow-row">Family Pack · Founding Member Offer · 30-Day Refund Guarantee</div>
+            <div className="eyebrow-row">
+              {waitlistMode
+                ? 'Family Pack · Early Access (No Card Today)'
+                : 'Family Pack · Founding Member Offer · 30-Day Refund Guarantee'}
+            </div>
             <h2 className="section-title">
               Wake up to your whole family&apos;s brief at 6 AM — ${cfg.dailyFoundingPriceUsd}/yr
             </h2>
             <p style={{ margin: '0 0 8px', color: 'var(--ink-secondary)', fontSize: 14.5 }}>
-              Sync up to 5 family birth charts across devices, receive one calm morning brief in local time, and get automatic Lunar Birthday reminders. Year 1 Founding rate (${cfg.dailyFoundingPriceUsd}/yr, renews at ${cfg.dailyRenewalPriceUsd}/yr) with a full 30-day no-questions refund guarantee. Available in US, Canada, and Australia.
+              Sync up to 5 family birth charts across devices, receive one calm morning brief in local time, and get automatic Lunar Birthday reminders. Year 1 Founding rate (${cfg.dailyFoundingPriceUsd}/yr, renews at ${cfg.dailyRenewalPriceUsd}/yr) with a{' '}
+              {waitlistMode
+                ? '30-day refund guarantee once billing opens.'
+                : 'full 30-day no-questions refund guarantee.'}{' '}
+              Available in US, Canada, and Australia.
             </p>
           </div>
           {user?.founding_member_active ? (
@@ -935,7 +1016,9 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
               className="btn-primary"
               onClick={() => setCheckoutOpen(true)}
             >
-              Join Founding Pass — ${cfg.dailyFoundingPriceUsd}/yr
+              {waitlistMode
+                ? `Join Early Access — $${cfg.dailyFoundingPriceUsd}/yr`
+                : `Join Founding Pass — $${cfg.dailyFoundingPriceUsd}/yr`}
             </button>
           )}
         </div>

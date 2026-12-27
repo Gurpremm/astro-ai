@@ -419,7 +419,25 @@ def test_manglik_analysis_pair_and_pdf() -> None:
         patrika["meta"],
     )
     assert m_jas["severity"] == "Cancelled / Mild"
+    assert m_jas["placements"]["lagna_sign"] == "Karka (Cancer)"
+    assert m_jas["placements"]["mars_sign"] == "Tula (Libra)"
     assert any("Karka/Simha" in c for c in m_jas["cancellations"])
+    yk_rule = next(r for r in m_jas["cancellation_rules"] if r["rule_id"] == "yogakaraka_lagna")
+    assert yk_rule["triggered"] is True
+    assert "Karka Ascendant" in yk_rule["explanation"]
+    assert "5th & 10th houses" in yk_rule["explanation"]
+
+    # Simha (Leo) Lagna triggers yogakaraka_lagna with 4th & 9th house lordship
+    c_simha = _make_synthetic_chart(lagna_sign=4, mars_sign=7, moon_sign=4, venus_sign=1, jupiter_sign=9)
+    m_simha = analyze_manglik(*c_simha)
+    yk_simha = next(r for r in m_simha["cancellation_rules"] if r["rule_id"] == "yogakaraka_lagna")
+    assert yk_simha["triggered"] is True
+    assert "Simha Ascendant" in yk_simha["explanation"]
+    assert "4th & 9th houses" in yk_simha["explanation"]
+
+    # Non-Karka/Simha Lagna must never trigger yogakaraka_lagna
+    yk_clear = next(r for r in m_clear["cancellation_rules"] if r["rule_id"] == "yogakaraka_lagna")
+    assert yk_clear["triggered"] is False
 
     # C. Uncancelled Moderate: Mars in 7th from Lagna (Libra=6), 5th from Moon (Gemini=2), no Jupiter aspect
     # Mesha Lagna (0), Mars in Libra (6 -> h7 from Lagna, h5 from Gemini Moon, jupiter in Taurus=1 no 5/7/9 aspect)

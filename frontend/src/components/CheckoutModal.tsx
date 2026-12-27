@@ -44,8 +44,8 @@ const CheckoutModalInner: React.FC<Omit<CheckoutModalProps, 'open'>> = ({
     : `Manglik Second Opinion PDF — $${priceUsd}`;
   const subline = showWaitlist
     ? isFounding
-      ? `Online card checkout is opening soon for US, Canada, and Australia. Leave your email to lock in the Year 1 Founding rate ($${priceUsd}/yr, renews at $${cfg.dailyRenewalPriceUsd}/yr) with a 30-day refund guarantee.`
-      : `Online card checkout is opening soon for US, Canada, and Australia. Leave your email to lock in early access at $${priceUsd} (30-day refund guarantee).`
+      ? `Online card checkout is opening soon for US, Canada, and Australia. Leave your email to lock in the Year 1 Founding rate ($${priceUsd}/yr, renews at $${cfg.dailyRenewalPriceUsd}/yr) with a 30-day refund guarantee once billing opens.`
+      : `Online card checkout is opening soon for US, Canada, and Australia. Leave your email to lock in early access at $${priceUsd} (30-day refund guarantee once billing opens).`
     : isFounding
       ? `Upfront Year 1 rate (renews at $${cfg.dailyRenewalPriceUsd}/yr). Backed by a 30-day no-questions refund guarantee.`
       : 'Complete ~6-page classical cancellation audit, D9 & Dasha timeline PDF. Backed by a 30-day full refund guarantee.';

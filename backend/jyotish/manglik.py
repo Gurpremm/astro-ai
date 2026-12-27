@@ -35,6 +35,24 @@ def analyze_manglik(
     jup_to_mars_dist = ((mars_sign - p_signs["Jupiter"]) % 12) + 1
     jup_aspects_mars = (mars_sign == p_signs["Jupiter"]) or (jup_to_mars_dist in (5, 7, 9))
 
+    if lagna_sign == 3:
+        yogakaraka_expl = (
+            f"For {RASHIS[lagna_sign]['sanskrit']} Ascendant, Mars rules the 5th & 10th houses "
+            "(a Trikona and Kendra simultaneously), becoming Yogakaraka — a functional benefic "
+            "whose placement generally channels into drive rather than marital discord."
+        )
+    elif lagna_sign == 4:
+        yogakaraka_expl = (
+            f"For {RASHIS[lagna_sign]['sanskrit']} Ascendant, Mars rules the 4th & 9th houses "
+            "(a Kendra and Trikona simultaneously), becoming Yogakaraka — a functional benefic "
+            "whose placement generally channels into drive rather than marital discord."
+        )
+    else:
+        yogakaraka_expl = (
+            f"For {RASHIS[lagna_sign]['sanskrit']} Ascendant, Mars rules a Kendra and Trikona simultaneously, "
+            "becoming a functional benefic whose placement generally channels into drive rather than marital discord."
+        )
+
     # Full classical rule evaluations with explicit citations
     rule_defs = [
         (
@@ -42,7 +60,7 @@ def analyze_manglik(
             lagna_sign in (3, 4),
             "Mars is Yogakaraka for Karka/Simha Lagna (classical exemption)",
             "Brihat Parashara Hora Shastra (BPHS) & Phaladeepika — Yogakaraka exemption",
-            f"For {RASHIS[lagna_sign]['sanskrit']} Ascendant, Mars rules a Kendra and Trikona simultaneously, becoming a functional benefic whose placement generally channels into drive rather than marital discord.",
+            yogakaraka_expl,
         ),
         (
             "own_or_exalted",
@@ -188,6 +206,7 @@ def analyze_manglik(
         "guidance": guidance,
         "regional_note": regional_note,
         "placements": {
+            "lagna_sign": f"{RASHIS[lagna_sign]['sanskrit']} ({RASHIS[lagna_sign]['english']})",
             "mars_sign": f"{RASHIS[mars_sign]['sanskrit']} ({RASHIS[mars_sign]['english']})",
             "mars_house_from_lagna": mars_h_lagna,
             "mars_house_from_moon": mars_h_moon,

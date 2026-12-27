@@ -92,9 +92,14 @@ export const FestivalAlertBar: React.FC<FestivalAlertBarProps> = ({
     <form className="festival-alert-bar" onSubmit={handleSubmit} aria-label="Free festival date alerts">
       <div className="festival-alert-copy">
         <Bell size={15} style={{ color: 'var(--accent-brass)', flexShrink: 0 }} />
-        <span>
-          Free 48-hour heads-up before <strong>{cityShortName}</strong> Ekadashi &amp; festival date splits.
-        </span>
+        <div>
+          <div>
+            Free 48-hour heads-up before <strong>{cityShortName}</strong> Ekadashi &amp; festival date splits.
+          </div>
+          <div className="festival-alert-meta">
+            ~2 emails/month · Zero spam · Unsubscribe anytime.
+          </div>
+        </div>
       </div>
       <div className="festival-alert-controls">
         <input

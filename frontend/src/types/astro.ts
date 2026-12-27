@@ -68,10 +68,15 @@ export interface FestivalItem {
     puja_window?: string;
     transition_instant?: string;
     before_sunset?: boolean;
+    punya_kala?: string;
+    maha_punya_kala?: string;
     description?: string;
   };
   india_date: string;
   india_date_display: string;
+  india_start_local?: string;
+  india_end_local?: string;
+  india_before_sunset?: boolean;
   differs_from_india: boolean;
   has_tradition_split: boolean;
   split_note: string;
@@ -248,6 +253,7 @@ export interface ManglikAnalysis {
   guidance: string;
   regional_note: string;
   placements: {
+    lagna_sign?: string;
     mars_sign: string;
     mars_house_from_lagna: number;
     mars_house_from_moon: number;

@@ -72,7 +72,7 @@ SAMPLE_FAMILY_PROFILES = [
         "id": "sample-rohan",
         "name": "Rohan (Son)",
         "relationship_label": "Child",
-        "birth_date": "2020-02-04",
+        "birth_date": "2020-02-08",
         "birth_time": "10:20",
         "place_name": "Sunnyvale, CA, USA",
         "lat": 37.3688,

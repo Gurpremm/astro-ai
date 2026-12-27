@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Calendar, Globe, Share2, Users } from 'lucide-react';
 import { CitySelector } from '../components/CitySelector';
 import { ShareCardModal } from '../components/ShareCardModal';
+import { useBrandConfig } from '../config/brand';
 import { trackEvent } from '../lib/analytics';
 import { ApiError, fetchFestivalDetail } from '../lib/api';
 import { navigateTo } from '../lib/router';
@@ -20,6 +21,7 @@ export const FestivalPage: React.FC<FestivalPageProps> = ({
   year,
   citySlug,
 }) => {
+  const cfg = useBrandConfig();
   const requestKey = `${year}:${citySlug}:${festivalSlug}`;
   const [state, setState] = useState<{
     key: string;
@@ -59,6 +61,13 @@ export const FestivalPage: React.FC<FestivalPageProps> = ({
   const fallbackCityName = cities.find((c) => c.slug === citySlug)?.name || citySlug.replace(/-/g, ' ');
   const fallbackFestName = festivalSlug.replace(/-/g, ' ').replace(/\b\w/g, (ch) => ch.toUpperCase());
   const fest = data?.festival;
+  const isSolarFestival = fest?.category === 'Solar Festival' || festivalSlug === 'makar-sankranti' || festivalSlug === 'pongal';
+
+  useEffect(() => {
+    const titleCity = data?.city.name || fallbackCityName;
+    const titleFest = fest?.name || fallbackFestName;
+    document.title = `${titleFest} ${year} in ${titleCity} | ${cfg.brandName}`;
+  }, [cfg.brandName, data?.city.name, fallbackCityName, fallbackFestName, fest?.name, year]);
 
   return (
     <div className="page-container">
@@ -74,7 +83,9 @@ export const FestivalPage: React.FC<FestivalPageProps> = ({
               {fest?.name || fallbackFestName} {year} in {data?.city.name || fallbackCityName}
             </h1>
             <p className="hero-subtitle">
-              Exact local sunrise observance date compared automatically against New Delhi (IST) so your household never fasts or celebrates on the wrong calendar day.
+              {isSolarFestival
+                ? 'Exact local solar ingress, Punya Kala, and New Delhi (IST) comparison so your household observes on the right calendar day.'
+                : 'Exact local sunrise observance date compared automatically against New Delhi (IST) so your household never fasts or celebrates on the wrong calendar day.'}
             </p>
           </div>
           <div className="page-header-actions">
@@ -129,6 +140,16 @@ export const FestivalPage: React.FC<FestivalPageProps> = ({
                   Parana (Fast break): <span className="mono-num">{fest.extra.parana_window}</span>
                 </p>
               )}
+              {fest.extra.punya_kala && (
+                <p style={{ margin: '6px 0 0', fontSize: 13.5, color: 'var(--positive-ink)' }}>
+                  Punya Kala: <span className="mono-num">{fest.extra.punya_kala}</span>
+                </p>
+              )}
+              {fest.extra.maha_punya_kala && (
+                <p style={{ margin: '4px 0 0', fontSize: 13, color: 'var(--positive-ink)' }}>
+                  Maha Punya Kala: <span className="mono-num">{fest.extra.maha_punya_kala}</span>
+                </p>
+              )}
               {fest.extra.puja_window && (
                 <p style={{ margin: '6px 0 0', fontSize: 13.5, color: 'var(--positive-ink)' }}>
                   Key Muhurta Window: <span className="mono-num">{fest.extra.puja_window}</span>
@@ -146,20 +167,60 @@ export const FestivalPage: React.FC<FestivalPageProps> = ({
               </div>
               <p style={{ margin: 0, fontSize: 14, color: 'var(--ink-secondary)' }}>
                 {fest.differs_from_india
-                  ? `Because ${fest.name} transitions during daylight in ${data.city.short_name} (after sunset or sunrise in India), the local calendar date differs from India.`
+                  ? isSolarFestival
+                    ? (() => {
+                        const localWhen =
+                          fest.extra.before_sunset === false
+                            ? 'after sunset'
+                            : 'before sunset';
+                        const indiaWhen =
+                          fest.india_before_sunset === false
+                            ? 'after sunset'
+                            : fest.india_before_sunset === true
+                              ? 'before sunset'
+                              : 'at a different local solar time';
+                        const locTime = fest.start_local ? ` (${fest.start_local})` : '';
+                        const inTime = fest.india_start_local ? ` (${fest.india_start_local})` : '';
+                        return `Solar ingress occurs ${localWhen} in ${data.city.short_name}${locTime} and ${indiaWhen} in New Delhi${inTime}. Because observance follows the sunrise/sunset rule in each city, the calendar dates differ.`;
+                      })()
+                    : `Observance follows which tithi is active at local sunrise${fest.extra.parana_window ? ' (and pre-dawn Arunodaya for Vaishnava Ekadashi)' : ''} in ${data.city.short_name}, rather than New Delhi (IST) sunrise.`
                   : `${fest.name} falls on the same Gregorian calendar date in ${data.city.short_name} and New Delhi this year.`}
               </p>
               {fest.start_local && (
                 <p style={{ margin: '8px 0 0', fontSize: 13, color: 'var(--ink-muted)' }}>
-                  Astronomical onset (local): <span className="mono-num">{fest.start_local}</span>
+                  {isSolarFestival ? 'Solar ingress (local): ' : 'Astronomical onset (local): '}
+                  <span className="mono-num">{fest.start_local}</span>
+                </p>
+              )}
+              {fest.end_local && (
+                <p style={{ margin: '4px 0 0', fontSize: 13, color: 'var(--ink-muted)' }}>
+                  Tithi ends (local): <span className="mono-num">{fest.end_local}</span>
+                </p>
+              )}
+              {fest.india_start_local && (
+                <p style={{ margin: '4px 0 0', fontSize: 13, color: 'var(--ink-muted)' }}>
+                  India timing (IST):{' '}
+                  <span className="mono-num">
+                    {fest.india_start_local}
+                    {fest.india_end_local ? ` – ${fest.india_end_local}` : ''}
+                  </span>
                 </p>
               )}
             </div>
           </section>
 
+          <div className="info-banner" role="note">
+            <span>
+              <strong>Note:</strong> Computed using NASA JPL DE440s ephemeris (Lahiri ayanamsha). Individual temples, Smartha, Vaishnava, and ISKCON calendars may follow minor regional variations.
+            </span>
+          </div>
+
           {data.matches.length > 1 && (
             <section className="editorial-card" aria-label="Full year observance dates">
               <h2 className="section-title">All {year} Dates for {data.city.name}</h2>
+              <p style={{ margin: '0 0 10px', fontSize: 13, color: 'var(--ink-muted)' }}>
+                Where Smartha and Vaishnava dates differ, the local column shows the Vaishnava date and Notes lists both.
+              </p>
               <div className="hora-table-wrap">
                 <table className="hora-table">
                   <thead>
@@ -216,9 +277,11 @@ export const FestivalPage: React.FC<FestivalPageProps> = ({
             const shortIndia = fest.india_date_display.replace(/,\s*\d{4}$/, '');
             const extraDetail = fest.extra.parana_window
               ? ` · Parana: ${fest.extra.parana_window}`
-              : fest.extra.transition_instant
-                ? ` · Ingress: ${fest.extra.transition_instant}`
-                : '';
+              : fest.extra.punya_kala
+                ? ` · Punya Kala: ${fest.extra.punya_kala}`
+                : fest.extra.transition_instant
+                  ? ` · Ingress: ${fest.extra.transition_instant}`
+                  : '';
             const customShareText = fest.differs_from_india
               ? `${fest.name} ${year} — ${data.city.name}: ${shortLocal} vs India: ${shortIndia}${extraDetail} ${sharePageUrl}`
               : `${fest.name} ${year} in ${data.city.name}: ${shortLocal} (matches India)${extraDetail} ${sharePageUrl}`;

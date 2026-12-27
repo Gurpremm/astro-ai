@@ -6,6 +6,7 @@ import { FestivalAlertBar } from '../components/FestivalAlertBar';
 import { ShareCardModal } from '../components/ShareCardModal';
 import { SolarTimeline } from '../components/SolarTimeline';
 import { WeekStrip } from '../components/WeekStrip';
+import { useBrandConfig } from '../config/brand';
 import { trackEvent } from '../lib/analytics';
 import { fetchCityPanchang, fetchCoordsPanchang } from '../lib/api';
 import {
@@ -35,6 +36,7 @@ export const PanchangPage: React.FC<PanchangPageProps> = ({
   userEmail,
   isFoundingMember = false,
 }) => {
+  const cfg = useBrandConfig();
   const normalizedRouteCity = initialCitySlug || 'bay-area';
   const [customState, setCustomState] = useState<{
     routeCity: string;
@@ -119,9 +121,15 @@ export const PanchangPage: React.FC<PanchangPageProps> = ({
 
   const currentDataDate = data?.date;
   const activeCityObj = cities.find((c) => c.slug === citySlug);
-  const activeDisplayCity = data?.city_label || activeCityObj?.name || 'Bay Area, CA';
+  const activeDisplayCity = customPlace
+    ? customPlace.name
+    : activeCityObj?.name || data?.city_label || 'Bay Area, CA';
   const activeCityShort = activeCityObj?.short_name || activeDisplayCity.split(',')[0];
   const activeCityCountry = activeCityObj?.country || 'US';
+
+  useEffect(() => {
+    document.title = `${activeDisplayCity} Panchang — Tithi, Nakshatra & Rahu Kaal | ${cfg.brandName}`;
+  }, [activeDisplayCity, cfg.brandName]);
 
   const isCustomPlace = customPlace !== null;
   const weekBaseDate = cityTodayIso(

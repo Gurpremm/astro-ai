@@ -630,3 +630,50 @@ def test_festival_card_png_and_og_meta_and_daily_cache() -> None:
     hits_before = _compute_natal_fields_cached.cache_info().hits
     assert client.get("/api/daily/sample?city=bay-area").status_code == 200
     assert _compute_natal_fields_cached.cache_info().hits >= hits_before + 4
+
+
+def test_festival_timezones_punya_kala_and_distinct_samples() -> None:
+    client = TestClient(app)
+
+    # Saphala Ekadashi parana carries explicit local timezone abbreviation
+    bay_saph = client.get("/api/festivals/2027/bay-area/saphala-ekadashi")
+    assert bay_saph.status_code == 200
+    assert "PST" in bay_saph.json()["festival"]["extra"]["parana_window"]
+
+    syd_saph = client.get("/api/festivals/2027/sydney/saphala-ekadashi")
+    assert syd_saph.status_code == 200
+    assert "AEDT" in syd_saph.json()["festival"]["extra"]["parana_window"]
+
+    # Makar Sankranti exposes Punya Kala, Maha Punya Kala, and India IST ingress
+    bay_ms = client.get("/api/festivals/2027/bay-area/makar-sankranti")
+    assert bay_ms.status_code == 200
+    ms = bay_ms.json()["festival"]
+    assert "PST" in ms["extra"]["punya_kala"]
+    assert "PST" in ms["extra"]["maha_punya_kala"]
+    assert "IST" in ms["india_start_local"]
+    assert ms["differs_from_india"] is True
+    assert ms["extra"]["before_sunset"] is True
+    assert ms["india_before_sunset"] is False
+
+    # Edge cases: Sydney 2026 (after sunset locally, before sunset in India)
+    syd_2026 = client.get("/api/festivals/2026/sydney/makar-sankranti")
+    assert syd_2026.status_code == 200
+    s26 = syd_2026.json()["festival"]
+    assert s26["differs_from_india"] is True
+    assert s26["extra"]["before_sunset"] is False
+    assert s26["india_before_sunset"] is True
+
+    # Edge case: US 2028 (India ingress is pre-dawn Jan 15, before sunset)
+    bay_2028 = client.get("/api/festivals/2028/bay-area/makar-sankranti")
+    assert bay_2028.status_code == 200
+    b28 = bay_2028.json()["festival"]
+    assert b28["india_before_sunset"] is True
+    assert "IST" in b28["india_start_local"]
+
+    # All 4 sample family profiles have distinct (Moon sign, Nakshatra) pairs
+    sample = client.get("/api/daily/sample?city=bay-area")
+    assert sample.status_code == 200
+    members = sample.json()["timing"]["members"]
+    assert len(members) == 4
+    pairs = {(m["natal_moon_sign"], m["natal_nakshatra"]) for m in members}
+    assert len(pairs) == 4

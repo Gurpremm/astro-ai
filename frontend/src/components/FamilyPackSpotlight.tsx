@@ -73,18 +73,10 @@ export const FamilyPackSpotlight: React.FC<FamilyPackSpotlightProps> = ({
             </>
           ) : (
             <>
-              <button
-                id="cta-founding-pass"
-                type="button"
-                className="btn-primary"
-                onClick={() => setCheckoutOpen(true)}
-              >
-                Get Family Pack (5 Charts) — ${foundingPrice}/yr
-              </button>
               <a
                 id="cta-open-daily"
                 href="/daily?add=1"
-                className="btn-secondary"
+                className="btn-primary"
                 onClick={(e) => {
                   e.preventDefault();
                   navigateTo('/daily?add=1');
@@ -92,6 +84,16 @@ export const FamilyPackSpotlight: React.FC<FamilyPackSpotlightProps> = ({
               >
                 Check Your DOB (1 Free)
               </a>
+              <button
+                id="cta-founding-pass"
+                type="button"
+                className="btn-secondary"
+                onClick={() => setCheckoutOpen(true)}
+              >
+                {waitlistMode
+                  ? `Reserve Family Pack (5 Charts) — $${foundingPrice}/yr`
+                  : `Get Family Pack (5 Charts) — $${foundingPrice}/yr`}
+              </button>
               <a
                 id="cta-demo-family"
                 href="/daily?demo=1"
@@ -105,8 +107,10 @@ export const FamilyPackSpotlight: React.FC<FamilyPackSpotlightProps> = ({
                 <ArrowRight size={14} />
               </a>
               <div className="family-spotlight-note">
-                Year 1 ${foundingPrice}/yr (renews ${renewalPrice}/yr) · 30-day refund
-                {waitlistMode ? ' · Early access (no card today)' : ''}
+                Year 1 ${foundingPrice}/yr (renews ${renewalPrice}/yr)
+                {waitlistMode
+                  ? ' · Early access (no card today) · 30-day refund once billing opens'
+                  : ' · 30-day refund'}
               </div>
             </>
           )}

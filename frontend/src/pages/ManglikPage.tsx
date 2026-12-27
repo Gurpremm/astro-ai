@@ -56,12 +56,18 @@ export const ManglikPage: React.FC<ManglikPageProps> = ({ user }) => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [isSampleResult, setIsSampleResult] = useState(false);
+  const waitlistMode = cfg.configLoaded && !cfg.stripeConfigured;
 
   useEffect(() => {
     trackEvent('page_view', '/manglik');
   }, []);
 
-  const runCheck = async (p: ManglikPersonInput, withPartner: boolean, q: ManglikPersonInput) => {
+  useEffect(() => {
+    document.title = `Manglik Dosha & Cancellation Check | ${cfg.brandName}`;
+  }, [cfg.brandName]);
+
+  const runCheck = async (p: ManglikPersonInput, withPartner: boolean, q: ManglikPersonInput, sample = false) => {
     setError('');
     setLoading(true);
     try {
@@ -74,11 +80,13 @@ export const ManglikPage: React.FC<ManglikPageProps> = ({ user }) => {
         });
         setMatchResult(res);
         setSingleResult(null);
+        setIsSampleResult(false);
       } else {
         trackEvent('manglik_check', '/manglik');
         const res = await checkManglik(payloadPrimary);
         setSingleResult(res);
         setMatchResult(null);
+        setIsSampleResult(sample);
       }
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Unable to evaluate birth chart right now.');
@@ -89,13 +97,13 @@ export const ManglikPage: React.FC<ManglikPageProps> = ({ user }) => {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    void runCheck(primary, partnerEnabled, partner);
+    void runCheck(primary, partnerEnabled, partner, false);
   };
 
   const handleLoadSample = () => {
     setPrimary(DEFAULT_PRIMARY);
     setPartnerEnabled(false);
-    void runCheck(DEFAULT_PRIMARY, false, partner);
+    void runCheck(DEFAULT_PRIMARY, false, partner, true);
   };
 
   const activePrimary = matchResult?.primary || singleResult;
@@ -242,7 +250,11 @@ export const ManglikPage: React.FC<ManglikPageProps> = ({ user }) => {
             </div>
           )}
 
-          <div className="btn-row" style={{ marginTop: 16 }}>
+          <p className="form-privacy-note">
+            Sample birth details are pre-filled — replace with yours. Details are computed in memory and never saved unless you sign in.
+          </p>
+
+          <div className="btn-row" style={{ marginTop: 14 }}>
             <button id="btn-check-manglik" type="submit" className="btn-primary" disabled={loading}>
               <ShieldCheck size={16} />
               {loading ? 'Checking chart…' : partnerEnabled ? 'Check Pair Compatibility' : 'Check Manglik Status'}
@@ -289,7 +301,14 @@ export const ManglikPage: React.FC<ManglikPageProps> = ({ user }) => {
                 >
                   {activeManglik.severity}
                 </span>
-                <span className="metric-sub">{activeManglik.placements.mars_sign}</span>
+                {isSampleResult && (
+                  <span className="member-sample-pill">SAMPLE</span>
+                )}
+                <span className="metric-sub">
+                  Ascendant (Lagna): <strong>{activeManglik.placements.lagna_sign || activePrimary.vargas.D1.lagna_rashi}</strong>
+                  {' · '}
+                  Mars: <strong>{activeManglik.placements.mars_sign}</strong>
+                </span>
               </div>
 
               <h2 className="section-title" style={{ marginBottom: 6 }}>
@@ -430,7 +449,10 @@ export const ManglikPage: React.FC<ManglikPageProps> = ({ user }) => {
                 <div className="eyebrow-row">Shareable Family Report · ${cfg.manglikPriceUsd} One-Time</div>
                 <h2 className="section-title">Download the ~6-Page Manglik Second Opinion PDF</h2>
                 <p style={{ margin: 0, color: 'var(--ink-secondary)', fontSize: 14.5 }}>
-                  Includes Lagna/Moon/Venus chart diagrams, all 9 Sanskrit rule citations, Navamsha D9 Mars/Venus dignity, active Dasha context, and calm family talking points — backed by our 30-day full refund guarantee.
+                  Includes Lagna/Moon/Venus chart diagrams, all 9 Sanskrit rule citations, Navamsha D9 Mars/Venus dignity, active Dasha context, and calm family talking points —{' '}
+                  {waitlistMode
+                    ? 'early access (no card today) with a 30-day refund guarantee once billing opens.'
+                    : 'backed by our 30-day full refund guarantee.'}
                 </p>
               </div>
 
@@ -441,7 +463,9 @@ export const ManglikPage: React.FC<ManglikPageProps> = ({ user }) => {
                 onClick={() => setCheckoutOpen(true)}
               >
                 <FileText size={16} />
-                Get Second Opinion PDF — ${cfg.manglikPriceUsd}
+                {waitlistMode
+                  ? `Reserve Second Opinion PDF — $${cfg.manglikPriceUsd}`
+                  : `Get Second Opinion PDF — $${cfg.manglikPriceUsd}`}
               </button>
             </div>
           </section>

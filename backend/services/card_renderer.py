@@ -241,7 +241,7 @@ def render_panchang_card_png(
     f_body_bold = _load_font(SANS_BOLD_CANDIDATES, 46)
     f_win_time = _load_font(MONO_BOLD_CANDIDATES, 52)
     f_tick = _load_font(MONO_REG_CANDIDATES, 34)
-    f_footer = _load_font(MONO_REG_CANDIDATES, 36)
+    f_footer = _load_font(MONO_REG_CANDIDATES, 38)
 
     margin_x = 128
     inner_w = CW - margin_x * 2
@@ -506,7 +506,7 @@ def render_festival_card_png(
     f_val_mono = _load_font(MONO_BOLD_CANDIDATES, 46)
     f_body = _load_font(SANS_REG_CANDIDATES, 44)
     f_body_bold = _load_font(SANS_BOLD_CANDIDATES, 44)
-    f_footer = _load_font(MONO_REG_CANDIDATES, 36)
+    f_footer = _load_font(MONO_REG_CANDIDATES, 38)
 
     margin_x = 128
     inner_w = CW - margin_x * 2
@@ -547,10 +547,10 @@ def render_festival_card_png(
 
     # Status pill / headline
     differs = bool(festival.get("differs_from_india"))
-    y_cards = y_div + 64
+    y_cards = y_div + 76
     card_gap = 44
     card_w = (inner_w - card_gap) // 2
-    card_h = 396
+    card_h = 468
 
     local_date = str(festival.get("date_display") or festival.get("date") or "-")
     india_date = str(festival.get("india_date_display") or festival.get("india_date") or "-")
@@ -590,21 +590,38 @@ def render_festival_card_png(
     end_local = str(festival.get("end_local") or "").strip()
     if extra.get("transition_instant"):
         before_ss = bool(extra.get("before_sunset", True))
-        note = "Before local sunset (same calendar day)" if before_ss else "After local sunset (next sunrise)"
-        rows.append(("SOLAR INGRESS (LOCAL)", str(extra["transition_instant"]), note, INK_PRIMARY))
+        india_ingress = str(festival.get("india_start_local") or "").strip()
+        ingress_sub = (
+            f"India (IST): {india_ingress}"
+            if india_ingress
+            else ("Before local sunset (same calendar day)" if before_ss else "After local sunset (next sunrise)")
+        )
+        rows.append(("SOLAR INGRESS (LOCAL)", str(extra["transition_instant"]), ingress_sub, INK_PRIMARY))
+        punya_kala = str(extra.get("punya_kala") or "").strip()
+        maha_punya = str(extra.get("maha_punya_kala") or "").strip()
         rows.append(
             (
-                "ZODIAC SHIFT (LAHIRI)",
-                "Sun enters Makara (Capricorn)",
-                "Marks the start of Uttarayana / Harvest season",
+                "PUNYA KALA",
+                punya_kala or "Sun enters Makara (Capricorn)",
+                f"Maha Punya: {maha_punya}" if maha_punya else "Marks the start of Uttarayana / Harvest season",
                 GOOD_INK if before_ss else ACCENT_BRASS,
             )
         )
+        india_before_ss = festival.get("india_before_sunset")
+        if differs:
+            if india_before_ss is False:
+                comp_sub = "Ingress falls after sunset in India (IST)"
+            elif not before_ss:
+                comp_sub = "Ingress falls after sunset locally"
+            else:
+                comp_sub = "Different observance date vs India (IST)"
+        else:
+            comp_sub = "Matches local sunset rule in India"
         rows.append(
             (
                 "INDIA COMPARISON",
                 f"India observes {india_date}",
-                "Solar ingress falls after sunset in India (IST)" if differs else "Matches local sunset rule in India",
+                comp_sub,
                 ACCENT_VERMILION if differs else GOOD_INK,
             )
         )
@@ -632,8 +649,8 @@ def render_festival_card_png(
         trad_sub = "Same local date for both traditions" if sm == vn else "Tradition split — check your temple"
         rows.append(("SMARTHA / VAISHNAVA", trad_val, trad_sub, INK_PRIMARY))
 
-    y_ledger = y_cards + card_h + 64
-    row_h = 228
+    y_ledger = y_cards + card_h + 72
+    row_h = 286
     ledger_h = max(row_h, len(rows[:3]) * row_h)
     draw.rectangle([(margin_x, y_ledger), (CW - margin_x, y_ledger + ledger_h)], fill=BG_SURFACE, outline=BORDER_HAIRLINE, width=3)
 
@@ -641,15 +658,14 @@ def render_festival_card_png(
         ry = y_ledger + idx * row_h
         if idx > 0:
             draw.line([(margin_x + 48, ry), (CW - margin_x - 48, ry)], fill=BORDER_HAIRLINE, width=2)
-        draw.text((margin_x + 48, ry + 36), lbl, fill=ACCENT_BRASS if val_color == INK_PRIMARY else val_color, font=f_label)
+        draw.text((margin_x + 48, ry + 50), lbl, fill=ACCENT_BRASS if val_color == INK_PRIMARY else val_color, font=f_label)
         val_font = f_val_mono if any(ch.isdigit() for ch in val) else f_val
-        draw.text((margin_x + 48, ry + 92), _truncate_line(draw, val, val_font, inner_w - 96), fill=val_color, font=val_font)
-        draw.text((margin_x + 48, ry + 162), _truncate_line(draw, sub, f_body, inner_w - 96), fill=INK_SECONDARY, font=f_body)
+        draw.text((margin_x + 48, ry + 114), _truncate_line(draw, val, val_font, inner_w - 96), fill=val_color, font=val_font)
+        draw.text((margin_x + 48, ry + 196), _truncate_line(draw, sub, f_body, inner_w - 96), fill=INK_SECONDARY, font=f_body)
 
     # Bottom Explainer / Tradition Note Banner
-    y_note = max(y_ledger + ledger_h + 64, 2000)
-    y_note = min(y_note, 2080)
-    note_h = 340
+    y_note = y_ledger + ledger_h + 72
+    note_h = min(380, max(292, 2432 - y_note))
     draw.rectangle([(margin_x, y_note), (CW - margin_x, y_note + note_h)], fill=WARN_BG, outline="#E2CAA0", width=2)
     draw.rectangle([(margin_x, y_note), (margin_x + 14, y_note + note_h)], fill=WARN_INK)
     draw.text((margin_x + 52, y_note + 44), "WHY DATES CAN DIFFER", fill=WARN_INK, font=f_label)
@@ -664,10 +680,10 @@ def render_festival_card_png(
     # Footer
     draw.line([(margin_x, 2496), (CW - margin_x, 2496)], fill=BORDER_HAIRLINE, width=2)
     footer_path = f"{domain}/{fest_slug}/{year}/{city_slug}" if fest_slug else f"{domain}/panchang/{city_slug}"
-    draw.text((margin_x, 2534), _truncate_line(draw, footer_path, f_footer, inner_w - 560), fill=ACCENT_VERMILION, font=f_footer)
+    draw.text((margin_x, 2532), _truncate_line(draw, footer_path, f_footer, inner_w - 500), fill=ACCENT_VERMILION, font=f_footer)
     draw.text(
-        (CW - margin_x, 2534),
-        "JPL DE440s Ephemeris · Ad-Free",
+        (CW - margin_x, 2532),
+        "JPL DE440s · Ad-Free",
         fill=INK_MUTED,
         font=f_footer,
         anchor="ra",

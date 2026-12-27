@@ -359,7 +359,8 @@ def _pick_tithi_date_local(
             chosen = hits[-1] if len(hits) > 1 else hits[0]
             p_start = max(t_start, events[chosen][1])
             p_end = min(t_end, events[chosen][1] + 144.0 / 1440.0)
-            return chosen, {"puja_window": f"{_fmt_dt(p_start, tz)} – {_fmt_dt(p_end, tz)}"}
+            p_tz = jd_ut_to_datetime(p_start).astimezone(tz).strftime("%Z")
+            return chosen, {"puja_window": f"{_fmt_dt(p_start, tz)} – {_fmt_dt(p_end, tz)} {p_tz}"}
         chosen = d_end if jd_ut_to_datetime(t_end).astimezone(tz).hour < 6 else d_start
         return chosen, {}
 
@@ -369,7 +370,8 @@ def _pick_tithi_date_local(
             mid = 0.5 * (ss + nsr)
             ns, ne = mid - 24.0 / 1440.0, mid + 24.0 / 1440.0
             if max(t_start, ns) < min(t_end, ne):
-                return d, {"puja_window": f"{_fmt_dt(ns, tz)} – {_fmt_dt(ne, tz)} (Nishita)"}
+                n_tz = jd_ut_to_datetime(ns).astimezone(tz).strftime("%Z")
+                return d, {"puja_window": f"{_fmt_dt(ns, tz)} – {_fmt_dt(ne, tz)} {n_tz} (Nishita)"}
         return d_start, {}
 
     # Ekadashi (Smartha vs Vaishnava)
@@ -402,10 +404,11 @@ def _pick_tithi_date_local(
     parana_start = max(p_sr, hari_vasara_end)
     pratah_end = p_sr + 0.2 * (p_ss - p_sr)
     parana_end = min(dwadashi_end, pratah_end) if dwadashi_end > parana_start else dwadashi_end
+    p_tz_abbr = jd_ut_to_datetime(parana_start).astimezone(tz).strftime("%Z")
     parana_str = (
-        f"After {_fmt_dt(parana_start, tz)} on {parana_d.strftime('%b %d')}"
+        f"After {_fmt_dt(parana_start, tz)} {p_tz_abbr} on {parana_d.strftime('%b %d')}"
         if parana_end <= parana_start
-        else f"{parana_d.strftime('%b %d')}, {_fmt_dt(parana_start, tz)} – {_fmt_dt(parana_end, tz)}"
+        else f"{parana_d.strftime('%b %d')}, {_fmt_dt(parana_start, tz)} – {_fmt_dt(parana_end, tz)} {p_tz_abbr}"
     )
 
     return vaishnava_d, {
@@ -427,6 +430,12 @@ def _compute_location_dates(year: int, lat_r: float, lon_r: float, tz_name: str,
         _, sank_ss, _ = _lookup_sun_events(sank_local.date().isoformat(), lat_r, lon_r, tz_name, backend, sun_map)
         sank_date = sank_local.date() if sank_jd <= sank_ss else (sank_local.date() + timedelta(days=1))
         if sank_date.year == year:
+            obs_sr, obs_ss, _ = _lookup_sun_events(sank_date.isoformat(), lat_r, lon_r, tz_name, backend, sun_map)
+            punya_start = max(obs_sr, sank_jd) if sank_jd <= obs_ss else obs_sr
+            punya_end = obs_ss
+            maha_end = min(obs_ss, punya_start + (obs_ss - obs_sr) / 6.0)
+            pk_tz = jd_ut_to_datetime(punya_start).astimezone(tz).strftime("%Z")
+            date_tok = sank_date.strftime("%b %d")
             results.append({
                 "cycle_uid": f"solar_{year}",
                 "slug": "makar-sankranti",
@@ -440,6 +449,8 @@ def _compute_location_dates(year: int, lat_r: float, lon_r: float, tz_name: str,
                 "extra": {
                     "transition_instant": _fmt_dt_full(sank_jd, tz),
                     "before_sunset": sank_jd <= sank_ss,
+                    "punya_kala": f"{date_tok}, {_fmt_dt(punya_start, tz)} – {_fmt_dt(punya_end, tz)} {pk_tz}",
+                    "maha_punya_kala": f"{date_tok}, {_fmt_dt(punya_start, tz)} – {_fmt_dt(maha_end, tz)} {pk_tz}",
                 },
             })
 
@@ -502,10 +513,14 @@ def _cached_year_festivals(
         elif not notes and f["slug"] == "makar-sankranti":
             notes.append("Matches New Delhi date")
 
+        india_before_ss = ref["extra"].get("before_sunset") if ref else f["extra"].get("before_sunset")
         enriched.append({
             **f,
             "india_date": india_date,
             "india_date_display": india_disp,
+            "india_start_local": ref.get("start_local", "") if ref else f.get("start_local", ""),
+            "india_end_local": ref.get("end_local", "") if ref else f.get("end_local", ""),
+            **({"india_before_sunset": bool(india_before_ss)} if india_before_ss is not None else {}),
             "differs_from_india": differs,
             "has_tradition_split": has_trad_split,
             "split_note": " · ".join(notes),

@@ -1,4 +1,5 @@
 import React, { useMemo } from 'react';
+import { normalizeTimingScore } from '../lib/format';
 import type { FamilyTimingResponse } from '../types/astro';
 
 interface HouseholdOverlapStripProps {
@@ -110,7 +111,7 @@ export const HouseholdOverlapStrip: React.FC<HouseholdOverlapStripProps> = ({ ti
               </div>
 
               <div className="overlap-score">
-                {m.chandrashtama.active_today ? '8th Moon' : `${m.score}/10`}
+                {m.chandrashtama.active_today ? '8th Moon' : `${normalizeTimingScore(m.score)}/10`}
               </div>
             </div>
           );

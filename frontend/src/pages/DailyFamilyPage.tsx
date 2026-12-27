@@ -180,6 +180,7 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
       return;
     }
     const allSample = nextMembers.every((m) => String(m.id || '').startsWith('sample-'));
+    setError('');
     setLoading(true);
     setExplanations({});
     try {
@@ -308,11 +309,17 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
   // Fetch saved profiles for authenticated users when city/date/user changes
   useEffect(() => {
     if (!user) return;
+    if (user.founding_member_active && dateStr) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return;
+      const yr = Number(dateStr.slice(0, 4));
+      if (yr < 1900 || yr > 2100) return;
+    }
     let active = true;
     const reqDate = user.founding_member_active ? dateStr || undefined : undefined;
     fetchMyFamily(citySlug, reqDate)
       .then((res) => {
         if (!active) return;
+        setError('');
         setMembers(res.profiles);
         setAccountProfileCount(res.profiles.length);
         setTiming(res.timing);
@@ -673,7 +680,10 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
               if (!canPickAnyDate) return;
               const val = e.target.value;
               setDateStr(val);
-              if ((!user || isSampleView) && members.length > 0 && val) {
+              if (!/^\d{4}-\d{2}-\d{2}$/.test(val)) return;
+              const yr = Number(val.slice(0, 4));
+              if (yr < 1900 || yr > 2100) return;
+              if ((!user || isSampleView) && members.length > 0) {
                 void refreshGuestTiming(members, citySlug, val);
               }
             }}
@@ -948,8 +958,8 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
                         : `Why is today ${m.status === 'GREEN' ? 'Green' : m.status === 'RED' ? 'Red' : 'Amber'}?`}
                     </button>
 
-                    <div style={{ display: 'flex', gap: 4 }}>
-                      {!isSample && (
+                    {!isSample && (
+                      <div style={{ display: 'flex', gap: 4 }}>
                         <button
                           id={`btn-edit-member-${idx}`}
                           type="button"
@@ -960,17 +970,17 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
                         >
                           <Pencil size={14} />
                         </button>
-                      )}
-                      <button
-                        type="button"
-                        className="btn-ghost"
-                        style={{ minHeight: 38, padding: '6px 8px' }}
-                        aria-label={`Remove ${m.name}`}
-                        onClick={() => void handleRemoveMember(m.member_id)}
-                      >
-                        <Trash2 size={14} />
-                      </button>
-                    </div>
+                        <button
+                          type="button"
+                          className="btn-ghost"
+                          style={{ minHeight: 38, padding: '6px 8px' }}
+                          aria-label={`Remove ${m.name}`}
+                          onClick={() => void handleRemoveMember(m.member_id)}
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                    )}
                   </div>
 
                   {exp?.text && (

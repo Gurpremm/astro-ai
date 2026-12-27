@@ -57,6 +57,7 @@ export const ManglikPage: React.FC<ManglikPageProps> = ({ user }) => {
   const [error, setError] = useState('');
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [isSampleResult, setIsSampleResult] = useState(false);
+  const [inputsDirty, setInputsDirty] = useState(false);
   const waitlistMode = cfg.configLoaded && !cfg.stripeConfigured;
 
   useEffect(() => {
@@ -81,12 +82,14 @@ export const ManglikPage: React.FC<ManglikPageProps> = ({ user }) => {
         setMatchResult(res);
         setSingleResult(null);
         setIsSampleResult(false);
+        setInputsDirty(false);
       } else {
         trackEvent('manglik_check', '/manglik', '', { is_sample: sample });
         const res = await checkManglik(payloadPrimary);
         setSingleResult(res);
         setMatchResult(null);
         setIsSampleResult(sample);
+        setInputsDirty(false);
       }
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Unable to evaluate birth chart right now.');
@@ -106,8 +109,20 @@ export const ManglikPage: React.FC<ManglikPageProps> = ({ user }) => {
     void runCheck(DEFAULT_PRIMARY, false, partner, true);
   };
 
+  const updatePrimary = (next: ManglikPersonInput) => {
+    setPrimary(next);
+    if (singleResult || matchResult) setInputsDirty(true);
+  };
+
+  const updatePartner = (next: ManglikPersonInput) => {
+    setPartner(next);
+    if (singleResult || matchResult) setInputsDirty(true);
+  };
+
   const activePrimary = matchResult?.primary || singleResult;
   const activeManglik = activePrimary?.manglik;
+  const partnerResult = matchResult?.partner;
+  const partnerManglik = partnerResult?.manglik;
   const retroMap: Record<string, boolean> = {};
   for (const g of activePrimary?.d1_tables?.grahas || []) {
     if (g.retrograde) retroMap[g.graha] = true;
@@ -140,7 +155,7 @@ export const ManglikPage: React.FC<ManglikPageProps> = ({ user }) => {
                 className="text-input"
                 placeholder="e.g., Ananya"
                 value={primary.name}
-                onChange={(e) => setPrimary({ ...primary, name: e.target.value })}
+                onChange={(e) => updatePrimary({ ...primary, name: e.target.value })}
               />
             </div>
 
@@ -154,7 +169,7 @@ export const ManglikPage: React.FC<ManglikPageProps> = ({ user }) => {
                 required
                 className="text-input"
                 value={primary.birth_date}
-                onChange={(e) => setPrimary({ ...primary, birth_date: e.target.value })}
+                onChange={(e) => updatePrimary({ ...primary, birth_date: e.target.value })}
               />
             </div>
 
@@ -168,7 +183,7 @@ export const ManglikPage: React.FC<ManglikPageProps> = ({ user }) => {
                 required
                 className="text-input"
                 value={primary.birth_time}
-                onChange={(e) => setPrimary({ ...primary, birth_time: e.target.value })}
+                onChange={(e) => updatePrimary({ ...primary, birth_time: e.target.value })}
               />
             </div>
 
@@ -177,7 +192,7 @@ export const ManglikPage: React.FC<ManglikPageProps> = ({ user }) => {
               label="Birth place"
               value={primary.place_name}
               onSelectPlace={(p) =>
-                setPrimary({
+                updatePrimary({
                   ...primary,
                   place_name: p.place_name,
                   lat: p.lat,
@@ -203,7 +218,7 @@ export const ManglikPage: React.FC<ManglikPageProps> = ({ user }) => {
                     type="text"
                     className="text-input"
                     value={partner.name}
-                    onChange={(e) => setPartner({ ...partner, name: e.target.value })}
+                    onChange={(e) => updatePartner({ ...partner, name: e.target.value })}
                   />
                 </div>
                 <div className="field-group">
@@ -216,7 +231,7 @@ export const ManglikPage: React.FC<ManglikPageProps> = ({ user }) => {
                     required
                     className="text-input"
                     value={partner.birth_date}
-                    onChange={(e) => setPartner({ ...partner, birth_date: e.target.value })}
+                    onChange={(e) => updatePartner({ ...partner, birth_date: e.target.value })}
                   />
                 </div>
                 <div className="field-group">
@@ -229,7 +244,7 @@ export const ManglikPage: React.FC<ManglikPageProps> = ({ user }) => {
                     required
                     className="text-input"
                     value={partner.birth_time}
-                    onChange={(e) => setPartner({ ...partner, birth_time: e.target.value })}
+                    onChange={(e) => updatePartner({ ...partner, birth_time: e.target.value })}
                   />
                 </div>
                 <PlaceAutocomplete
@@ -237,7 +252,7 @@ export const ManglikPage: React.FC<ManglikPageProps> = ({ user }) => {
                   label="Partner birth place"
                   value={partner.place_name}
                   onSelectPlace={(p) =>
-                    setPartner({
+                    updatePartner({
                       ...partner,
                       place_name: p.place_name,
                       lat: p.lat,
@@ -286,6 +301,11 @@ export const ManglikPage: React.FC<ManglikPageProps> = ({ user }) => {
 
       {activePrimary && activeManglik && (
         <>
+          {inputsDirty && (
+            <div id="manglik-stale-notice" className="info-banner" role="status">
+              Inputs changed — click {partnerEnabled ? 'Check Pair Compatibility' : 'Check Manglik Status'} above to recalculate.
+            </div>
+          )}
           <section className="manglik-grid" aria-label="Manglik verification verdict">
             <div className="editorial-card">
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', marginBottom: 10 }}>
@@ -363,6 +383,65 @@ export const ManglikPage: React.FC<ManglikPageProps> = ({ user }) => {
                   </div>
                 </div>
               )}
+
+              {partnerResult && partnerManglik && (() => {
+                const p2Triggered = partnerManglik.cancellation_rules.filter((r) => r.triggered);
+                const p2Name = String(partnerResult.meta?.name || 'Partner Chart');
+                return (
+                  <div
+                    id="manglik-partner-summary"
+                    style={{
+                      border: '1px solid var(--border-hairline)',
+                      borderRadius: 'var(--radius-sm)',
+                      background: 'var(--bg-subtle)',
+                      padding: '14px 16px',
+                      marginBottom: 16,
+                    }}
+                  >
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginBottom: 6 }}>
+                      <span className="metric-label">Partner 2 · {p2Name}</span>
+                      <span
+                        className={`traffic-badge ${
+                          partnerManglik.severity === 'None' || partnerManglik.severity === 'Cancelled / Mild'
+                            ? 'traffic-badge--green'
+                            : partnerManglik.severity === 'Moderate'
+                              ? 'traffic-badge--amber'
+                              : 'traffic-badge--red'
+                        }`}
+                      >
+                        {partnerManglik.severity}
+                      </span>
+                    </div>
+                    <div className="metric-sub" style={{ marginBottom: 6 }}>
+                      Ascendant (Lagna):{' '}
+                      <strong>{partnerManglik.placements.lagna_sign || partnerResult.vargas.D1.lagna_rashi}</strong>
+                      {' · '}
+                      Mars: <strong>{partnerManglik.placements.mars_sign}</strong>
+                    </div>
+                    <div style={{ fontSize: 13.5, fontWeight: 600, marginBottom: 6 }}>
+                      {partnerManglik.verdict_headline}
+                    </div>
+                    <div style={{ fontSize: 13, color: 'var(--ink-secondary)', marginBottom: 6 }}>
+                      From Lagna: <strong>H{partnerManglik.placements.mars_house_from_lagna}</strong> (
+                      {partnerManglik.placements.from_lagna_dosha ? 'Dosha' : 'Clear'}) · From Moon:{' '}
+                      <strong>H{partnerManglik.placements.mars_house_from_moon}</strong> (
+                      {partnerManglik.placements.from_moon_dosha ? 'Dosha' : 'Clear'}) · From Venus:{' '}
+                      <strong>H{partnerManglik.placements.mars_house_from_venus}</strong> (
+                      {partnerManglik.placements.from_venus_dosha ? 'Dosha' : 'Clear'})
+                    </div>
+                    <div style={{ fontSize: 12.5, color: 'var(--ink-muted)' }}>
+                      {p2Triggered.length > 0
+                        ? `Active exemptions (${p2Triggered.length}): ${p2Triggered.map((r) => r.title).join('; ')}`
+                        : 'Active exemptions: None triggered (0 of 9 classical rules).'}
+                    </div>
+                    {partnerManglik.regional_note && (
+                      <div style={{ fontSize: 12.5, color: 'var(--ink-secondary)', marginTop: 6 }}>
+                        {partnerManglik.regional_note}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
               <h3 style={{ fontSize: 18, marginBottom: 8 }}>9 Classical Cancellation Rules Evaluated</h3>
               <ul className="rule-list">

@@ -635,14 +635,51 @@ def test_festival_card_png_and_og_meta_and_daily_cache() -> None:
 def test_festival_timezones_punya_kala_and_distinct_samples() -> None:
     client = TestClient(app)
 
-    # Saphala Ekadashi parana carries explicit local timezone abbreviation
-    bay_saph = client.get("/api/festivals/2027/bay-area/saphala-ekadashi")
-    assert bay_saph.status_code == 200
-    assert "PST" in bay_saph.json()["festival"]["extra"]["parana_window"]
+    # Saphala Ekadashi Jan 2027 across all 7 flagship cities + NYC/NJ Atirikta-Dwadashi split
+    expected_saph = {
+        "bay-area": ("2027-01-02", "2027-01-02", "9:10 AM", "9:18 AM", "PST"),
+        "los-angeles": ("2027-01-02", "2027-01-02", "12:57 PM", "2:56 PM", "PST"),
+        "dallas": ("2027-01-02", "2027-01-02", "1:32 PM", "3:32 PM", "CST"),
+        "toronto": ("2027-01-02", "2027-01-02", "1:16 PM", "3:04 PM", "EST"),
+        "new-york": ("2027-01-02", "2027-01-03", "Jan 04", "EST", "EST"),
+        "new-jersey": ("2027-01-02", "2027-01-03", "Jan 04", "EST", "EST"),
+        "sydney": ("2027-01-03", "2027-01-03", "5:49 AM", "8:41 AM", "AEDT"),
+    }
+    for slug, (exp_sm, exp_vn, tok1, tok2, exp_tz) in expected_saph.items():
+        r = client.get(f"/api/festivals/2027/{slug}/saphala-ekadashi")
+        assert r.status_code == 200, slug
+        fest = r.json()["festival"]
+        ex = fest["extra"]
+        assert ex["smartha_date"] == exp_sm, (slug, ex)
+        assert ex["vaishnava_date"] == exp_vn, (slug, ex)
+        pw = ex["parana_window"]
+        assert exp_tz in pw, (slug, pw)
+        assert "After " not in pw, (slug, pw)
+        assert tok1 in pw and tok2 in pw, (slug, pw)
+        if exp_sm != exp_vn:
+            assert "Jan 03" in ex["smartha_parana_window"]
+            assert exp_tz in ex["smartha_parana_window"]
+            assert "After " not in ex["smartha_parana_window"]
 
-    syd_saph = client.get("/api/festivals/2027/sydney/saphala-ekadashi")
-    assert syd_saph.status_code == 200
-    assert "AEDT" in syd_saph.json()["festival"]["extra"]["parana_window"]
+    # Sweep ALL 2027 Ekadashis across flagship cities: never emit inverted same-day Parana windows
+    import re
+    from datetime import datetime as _dt
+    from backend.geo.cities import list_flagship_cities
+    from backend.jyotish.festivals import find_festival_by_slug
+
+    same_day_re = re.compile(r"^([A-Z][a-z]{2}\s+\d{2}),\s+(\d{1,2}:\d{2}\s+[AP]M)\s+–\s+(\d{1,2}:\d{2}\s+[AP]M)\s+\w+$")
+    for city_obj in list_flagship_cities(include_reference=True):
+        eks = find_festival_by_slug("ekadashi", 2027, city_obj["lat"], city_obj["lon"], city_obj["timezone"])
+        for ek in eks:
+            for key in ("parana_window", "smartha_parana_window"):
+                pw = ek["extra"].get(key)
+                if not pw:
+                    continue
+                m = same_day_re.match(pw)
+                if m:
+                    t1 = _dt.strptime(m.group(2), "%I:%M %p")
+                    t2 = _dt.strptime(m.group(3), "%I:%M %p")
+                    assert t2 > t1, (city_obj["slug"], ek["slug"], key, pw)
 
     # Makar Sankranti exposes Punya Kala, Maha Punya Kala, and India IST ingress
     bay_ms = client.get("/api/festivals/2027/bay-area/makar-sankranti")

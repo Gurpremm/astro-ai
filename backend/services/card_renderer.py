@@ -637,15 +637,36 @@ def render_festival_card_png(
         except Exception:
             return iso_s
 
+    def _pretty_iso_short(iso_s: str) -> str:
+        from datetime import date as _d
+
+        try:
+            return _d.fromisoformat(iso_s).strftime("%a, %b %d")
+        except Exception:
+            return iso_s
+
     if extra.get("parana_window"):
-        rows.append(("PARANA (FAST BREAK)", str(extra["parana_window"]), "Break fast after Hari Vasara", GOOD_INK))
+        if extra.get("smartha_parana_window"):
+            rows.append(
+                (
+                    "VAISHNAVA PARANA",
+                    str(extra["parana_window"]),
+                    f"Smartha Parana: {extra['smartha_parana_window']}",
+                    GOOD_INK,
+                )
+            )
+        else:
+            rows.append(("PARANA (FAST BREAK)", str(extra["parana_window"]), "Break fast after Hari Vasara", GOOD_INK))
     if extra.get("puja_window"):
         rows.append(("KEY MUHURTA WINDOW", str(extra["puja_window"]), "Local auspicious observance window", GOOD_INK))
     if extra.get("smartha_date") and extra.get("vaishnava_date"):
         sm = str(extra["smartha_date"])
         vn = str(extra["vaishnava_date"])
-        sm_p, vn_p = _pretty_iso(sm), _pretty_iso(vn)
-        trad_val = f"Both on {sm_p}" if sm == vn else f"Smartha: {sm_p} · Vaishnava: {vn_p}"
+        trad_val = (
+            f"Both on {_pretty_iso(sm)}"
+            if sm == vn
+            else f"Smartha: {_pretty_iso_short(sm)} · Vaishnava: {_pretty_iso_short(vn)}"
+        )
         trad_sub = "Same local date for both traditions" if sm == vn else "Tradition split — check your temple"
         rows.append(("SMARTHA / VAISHNAVA", trad_val, trad_sub, INK_PRIMARY))
 

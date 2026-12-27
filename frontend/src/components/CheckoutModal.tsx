@@ -50,8 +50,14 @@ const CheckoutModalInner: React.FC<Omit<CheckoutModalProps, 'open'>> = ({
       ? `Upfront Year 1 rate (renews at $${cfg.dailyRenewalPriceUsd}/yr). Backed by a 30-day no-questions refund guarantee.`
       : 'Complete ~6-page classical cancellation audit, D9 & Dasha timeline PDF. Backed by a 30-day full refund guarantee.';
 
+  const isValidEmail = (val: string) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(val.trim());
+
   const handleCheckout = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isValidEmail(email)) {
+      setError('Enter a valid email address.');
+      return;
+    }
     if (!termsAccepted) return;
     setError('');
     setSubmitting(true);
@@ -81,6 +87,10 @@ const CheckoutModalInner: React.FC<Omit<CheckoutModalProps, 'open'>> = ({
 
   const handleWaitlist = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isValidEmail(email)) {
+      setError('Enter a valid email address.');
+      return;
+    }
     setError('');
     setSubmitting(true);
     try {
@@ -139,7 +149,7 @@ const CheckoutModalInner: React.FC<Omit<CheckoutModalProps, 'open'>> = ({
               <strong>You&apos;re on the early access list.</strong> We&apos;ll notify {email.trim()} as soon as checkout opens so you can lock in ${priceUsd}.
             </div>
           ) : (
-            <form onSubmit={handleWaitlist} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <form noValidate onSubmit={handleWaitlist} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
               <div className="field-group">
                 <label className="field-label" htmlFor="input-checkout-email">
                   Email address
@@ -150,8 +160,12 @@ const CheckoutModalInner: React.FC<Omit<CheckoutModalProps, 'open'>> = ({
                   required
                   className="text-input"
                   placeholder="you@example.com"
+                  aria-invalid={Boolean(error)}
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    if (error) setError('');
+                  }}
                 />
               </div>
 
@@ -171,7 +185,7 @@ const CheckoutModalInner: React.FC<Omit<CheckoutModalProps, 'open'>> = ({
                 </select>
               </div>
 
-              {error && <div className="error-banner" style={{ margin: 0 }}>{error}</div>}
+              {error && <div className="error-banner" role="alert" style={{ margin: 0 }}>{error}</div>}
 
               <button
                 id="btn-join-waitlist"
@@ -197,7 +211,7 @@ const CheckoutModalInner: React.FC<Omit<CheckoutModalProps, 'open'>> = ({
             </form>
           )
         ) : (
-          <form onSubmit={handleCheckout} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <form noValidate onSubmit={handleCheckout} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div className="field-group">
               <label className="field-label" htmlFor="input-checkout-email">
                 Receipt &amp; access email
@@ -208,8 +222,12 @@ const CheckoutModalInner: React.FC<Omit<CheckoutModalProps, 'open'>> = ({
                 required
                 className="text-input"
                 placeholder="you@example.com"
+                aria-invalid={Boolean(error)}
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  if (error) setError('');
+                }}
               />
             </div>
 
@@ -245,7 +263,7 @@ const CheckoutModalInner: React.FC<Omit<CheckoutModalProps, 'open'>> = ({
               </span>
             </label>
 
-            {error && <div className="error-banner" style={{ margin: 0 }}>{error}</div>}
+            {error && <div className="error-banner" role="alert" style={{ margin: 0 }}>{error}</div>}
 
             <button
               id="btn-checkout-submit"

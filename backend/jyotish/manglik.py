@@ -122,6 +122,7 @@ def analyze_manglik(
 
     cancellation_rules: list[dict[str, Any]] = []
     cancellations: list[str] = []
+    triggered_rule_count = 0
     for rule_id, triggered, title, citation, explanation in rule_defs:
         cancellation_rules.append({
             "rule_id": rule_id,
@@ -131,6 +132,7 @@ def analyze_manglik(
             "explanation": explanation,
         })
         if triggered:
+            triggered_rule_count += 1
             cancellations.append(title)
 
     # Regional tradition note: 2nd-house nuance (North vs South India)
@@ -140,18 +142,27 @@ def analyze_manglik(
         and mars_h_moon not in (1, 4, 7, 8, 12)
         and mars_h_venus not in (1, 4, 7, 8, 12)
     )
-    regional_note = (
-        "North vs. South tradition note: Mars sits in the 2nd house from Lagna (not 1/4/7/8/12). "
-        "Several classical South Indian lineages treat the 2nd house softly or focus primarily on 7th/8th/12th/4th/1st."
-        if only_2nd_house
-        else ""
-    )
+    only_chandra_2nd = not from_lagna and from_moon and mars_h_moon == 2
+    if only_2nd_house:
+        regional_note = (
+            "North vs. South tradition note: Mars sits in the 2nd house from Lagna (not 1/4/7/8/12). "
+            "Several classical South Indian lineages treat the 2nd house softly or focus primarily on 7th/8th/12th/4th/1st."
+        )
+    elif only_chandra_2nd:
+        regional_note = (
+            "Tradition note: Mars is clear from Lagna and sits in the 2nd house from Moon (Chandra Lagna). "
+            "Most classical lineages treat a Lagna-clear, Moon-2nd placement as mild rather than active Kuja Dosha."
+        )
+    else:
+        regional_note = ""
 
     mangal_present = from_lagna or from_moon
     if mangal_present:
-        if not from_lagna and from_moon and mars_h_moon == 2 and not cancellations:
+        if only_chandra_2nd and triggered_rule_count == 0:
             cancellations.append("Clear from Lagna; mild Chandra-2nd placement only")
-        severity = "Cancelled / Mild" if cancellations else ("High" if (from_lagna and from_moon) else "Moderate")
+        severity = "Cancelled / Mild" if (triggered_rule_count > 0 or only_chandra_2nd) else (
+            "High" if (from_lagna and from_moon) else "Moderate"
+        )
         if from_lagna:
             details_str = f"Mars in house {mars_h_lagna} from Lagna, house {mars_h_moon} from Moon, house {mars_h_venus} from Venus."
         else:
@@ -187,11 +198,15 @@ def analyze_manglik(
     md_lord = (cur_dasha.get("mahadasha") or {}).get("lord", "")
     ad_lord = (cur_dasha.get("antardasha") or {}).get("lord", "")
 
-    # Plain-English factual headline
+    # Plain-English factual headline (never claim N rules triggered when triggered_rule_count == 0)
     if not mangal_present:
         verdict_headline = "Not Manglik — clear from both Lagna and Moon."
-    elif severity == "Cancelled / Mild":
-        verdict_headline = f"Technically Manglik on paper, but softened/cancelled by {len(cancellations)} classical rule(s)."
+    elif triggered_rule_count > 0:
+        verdict_headline = (
+            f"Technically Manglik on paper, but softened/cancelled by {triggered_rule_count} classical rule(s)."
+        )
+    elif only_chandra_2nd:
+        verdict_headline = "Clear from Lagna — mild 2nd-from-Moon placement only (typically treated as non-severe)."
     else:
         verdict_headline = f"{severity} Mangal placement — evaluate alongside partner chart compatibility and D9 Navamsha."
 

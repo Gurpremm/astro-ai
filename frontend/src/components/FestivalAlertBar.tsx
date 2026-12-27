@@ -89,7 +89,7 @@ export const FestivalAlertBar: React.FC<FestivalAlertBarProps> = ({
   }
 
   return (
-    <form className="festival-alert-bar" onSubmit={handleSubmit} aria-label="Free festival date alerts">
+    <form noValidate className="festival-alert-bar" onSubmit={handleSubmit} aria-label="Free festival date alerts">
       <div className="festival-alert-copy">
         <Bell size={15} style={{ color: 'var(--accent-brass)', flexShrink: 0 }} />
         <div>

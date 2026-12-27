@@ -110,8 +110,13 @@ export const HouseholdOverlapStrip: React.FC<HouseholdOverlapStripProps> = ({ ti
                 })}
               </div>
 
-              <div className="overlap-score">
-                {m.chandrashtama.active_today ? '8th Moon' : `${normalizeTimingScore(m.score)}/10`}
+              <div
+                className="overlap-score"
+                title={m.chandrashtama.active_today ? 'Chandrashtama (8th Moon caution)' : undefined}
+              >
+                {m.chandrashtama.active_today
+                  ? `8th · ${normalizeTimingScore(m.score)}/10`
+                  : `${normalizeTimingScore(m.score)}/10`}
               </div>
             </div>
           );

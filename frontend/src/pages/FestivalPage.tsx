@@ -144,7 +144,13 @@ export const FestivalPage: React.FC<FestivalPageProps> = ({
               )}
               {fest.extra.parana_window && (
                 <p style={{ margin: '6px 0 0', fontSize: 13.5, color: 'var(--positive-ink)' }}>
-                  Parana (Fast break): <span className="mono-num">{fest.extra.parana_window}</span>
+                  {fest.extra.smartha_parana_window ? 'Vaishnava Parana: ' : 'Parana (Fast break): '}
+                  <span className="mono-num">{fest.extra.parana_window}</span>
+                </p>
+              )}
+              {fest.extra.smartha_parana_window && (
+                <p style={{ margin: '4px 0 0', fontSize: 13, color: 'var(--positive-ink)' }}>
+                  Smartha Parana: <span className="mono-num">{fest.extra.smartha_parana_window}</span>
                 </p>
               )}
               {fest.extra.punya_kala && (

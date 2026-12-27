@@ -242,7 +242,7 @@ def _deterministic_manglik_sections(
     analysis: dict[str, Any], partner_comparison: dict[str, Any] | None
 ) -> dict[str, str]:
     severity = analysis.get("severity", "None")
-    cancellations = analysis.get("cancellations") or []
+    triggered_rules = [r for r in (analysis.get("cancellation_rules") or []) if r.get("triggered")]
     placements = analysis.get("placements") or {}
     d9 = analysis.get("d9_context") or {}
     dasha = analysis.get("dasha_context") or {}
@@ -253,11 +253,16 @@ def _deterministic_manglik_sections(
             f"House {placements.get('mars_house_from_moon')} from Moon. Neither Lagna nor Chandra "
             "triggers classical Mangal Dosha, so this chart carries a clear baseline."
         )
-    elif severity == "Cancelled / Mild":
+    elif severity == "Cancelled / Mild" and triggered_rules:
         exec_sum = (
             f"Although Mars occupies a classic Mangal house ({analysis.get('details', '')}), "
-            f"{len(cancellations)} classical exemption rule(s) actively soften the placement. "
+            f"{len(triggered_rules)} classical exemption rule(s) actively soften the placement. "
             "Traditional texts treat this chart as cancelled/mild rather than a marriage obstacle."
+        )
+    elif severity == "Cancelled / Mild":
+        exec_sum = (
+            f"Mars is clear from Lagna and falls only in a mild Chandra position ({analysis.get('details', '')}). "
+            "Most traditional lineages treat a Lagna-clear, 2nd-from-Moon placement as mild rather than active Kuja Dosha."
         )
     else:
         exec_sum = (

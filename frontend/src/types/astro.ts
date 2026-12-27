@@ -65,6 +65,7 @@ export interface FestivalItem {
     smartha_date?: string;
     vaishnava_date?: string;
     parana_window?: string;
+    smartha_parana_window?: string;
     puja_window?: string;
     transition_instant?: string;
     before_sunset?: boolean;

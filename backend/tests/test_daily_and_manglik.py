@@ -439,6 +439,39 @@ def test_manglik_analysis_pair_and_pdf() -> None:
     yk_clear = next(r for r in m_clear["cancellation_rules"] if r["rule_id"] == "yogakaraka_lagna")
     assert yk_clear["triggered"] is False
 
+    # Lagna-clear, Moon-2nd chart (1991-04-18 07:45 Sunnyvale) must NEVER claim "classical rule(s)" triggered
+    sun_dt = datetime(1991, 4, 18, 7, 45, 0)
+    pat_sun = generate_full_patrika(
+        name="Sunnyvale Test",
+        gender="Not specified",
+        birth_dt_local=sun_dt.replace(tzinfo=ZoneInfo("America/Los_Angeles")),
+        tz_name="America/Los_Angeles",
+        place_name="Sunnyvale, CA, US",
+        lat=37.3688,
+        lon=-122.0363,
+        ayanamsha="lahiri",
+        rahu_mode="mean",
+    )
+    m_sun = analyze_manglik(
+        pat_sun["vargas"]["D1"],
+        pat_sun["vargas"]["D9"],
+        pat_sun["d1_tables"],
+        pat_sun["d9_tables"],
+        pat_sun["dasha"],
+        pat_sun["meta"],
+    )
+    assert sum(1 for r in m_sun["cancellation_rules"] if r["triggered"]) == 0
+    assert m_sun["severity"] == "Cancelled / Mild"
+    assert "classical rule" not in m_sun["verdict_headline"]
+    assert "2nd-from-Moon" in m_sun["verdict_headline"]
+    assert "2nd house from Moon" in m_sun["regional_note"]
+
+    from backend.services.llm_service import _deterministic_manglik_sections
+
+    sec_sun = _deterministic_manglik_sections(m_sun, None)
+    assert "classical exemption rule" not in sec_sun["executive_summary"]
+    assert "2nd-from-Moon" in sec_sun["executive_summary"]
+
     # C. Uncancelled Moderate: Mars in 7th from Lagna (Libra=6), 5th from Moon (Gemini=2), no Jupiter aspect
     # Mesha Lagna (0), Mars in Libra (6 -> h7 from Lagna, h5 from Gemini Moon, jupiter in Taurus=1 no 5/7/9 aspect)
     c_mod = _make_synthetic_chart(lagna_sign=0, mars_sign=6, moon_sign=2, venus_sign=10, jupiter_sign=1)

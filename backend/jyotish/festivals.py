@@ -323,7 +323,9 @@ def _pick_tithi_date_local(
 
     d_start = jd_ut_to_datetime(t_start).astimezone(tz).date()
     d_end = jd_ut_to_datetime(t_end).astimezone(tz).date()
-    candidates = sorted({d_start - timedelta(days=1), d_start, d_end, d_end + timedelta(days=1)})
+    first_d = d_start - timedelta(days=1)
+    last_d = d_end + timedelta(days=1)
+    candidates = [first_d + timedelta(days=i) for i in range((last_d - first_d).days + 1)]
     events = {d: _lookup_sun_events(d.isoformat(), lat_r, lon_r, tz_name, backend, sun_map) for d in candidates}
 
     if rule == "sunrise":
@@ -374,7 +376,8 @@ def _pick_tithi_date_local(
                 return d, {"puja_window": f"{_fmt_dt(ns, tz)} – {_fmt_dt(ne, tz)} {n_tz} (Nishita)"}
         return d_start, {}
 
-    # Ekadashi (Smartha vs Vaishnava)
+    # Ekadashi (Smartha vs Vaishnava — including Atirikta-Dwadashi / Dwadashi-Vriddhi rule)
+    dwadashi_end = ev.get("dwadashi_end") or (t_end + 1.0)
     sr_hits = [d for d in candidates if t_start <= events[d][0] < t_end]
     aru_hits = [d for d in candidates if t_start <= (events[d][0] - 96.0 / 1440.0) < t_end]
 
@@ -383,13 +386,24 @@ def _pick_tithi_date_local(
     elif len(sr_hits) == 1:
         d0 = sr_hits[0]
         if d0 in aru_hits:
-            vaishnava_d = d0
             prev_d = d0 - timedelta(days=1)
             if prev_d in events and t_start <= events[prev_d][1]:
                 prev_dt = jd_ut_to_datetime(t_start).astimezone(tz)
                 smartha_d = prev_d if prev_dt.hour < 12 else d0
             else:
                 smartha_d = d0
+
+            # Classical Vaishnava Gauna Ekadashi (Atirikta Dwadashi): when Dwadashi spans
+            # two consecutive sunrises after a pure Ekadashi sunrise (active at both d0+1 and d0+2),
+            # Vaishnavas observe Ekadashi on d0+1 and break fast before Dwadashi ends on d0+2.
+            d1 = d0 + timedelta(days=1)
+            d2 = d0 + timedelta(days=2)
+            d1_sr, _, _ = _lookup_sun_events(d1.isoformat(), lat_r, lon_r, tz_name, backend, sun_map)
+            d2_sr, _, _ = _lookup_sun_events(d2.isoformat(), lat_r, lon_r, tz_name, backend, sun_map)
+            if t_end <= d1_sr and dwadashi_end > d2_sr:
+                vaishnava_d = d1
+            else:
+                vaishnava_d = d0
         else:
             smartha_d, vaishnava_d = d0, d0 + timedelta(days=1)
     else:
@@ -397,25 +411,59 @@ def _pick_tithi_date_local(
         smartha_d = sm_hits[0] if sm_hits else d_start
         vaishnava_d = aru_hits[-1] if aru_hits else smartha_d
 
-    parana_d = vaishnava_d + timedelta(days=1)
-    p_sr, p_ss, _ = _lookup_sun_events(parana_d.isoformat(), lat_r, lon_r, tz_name, backend, sun_map)
-    dwadashi_end = ev.get("dwadashi_end") or (t_end + 1.0)
     hari_vasara_end = t_end + 0.25 * (dwadashi_end - t_end)
-    parana_start = max(p_sr, hari_vasara_end)
-    pratah_end = p_sr + 0.2 * (p_ss - p_sr)
-    parana_end = min(dwadashi_end, pratah_end) if dwadashi_end > parana_start else dwadashi_end
-    p_tz_abbr = jd_ut_to_datetime(parana_start).astimezone(tz).strftime("%Z")
-    parana_str = (
-        f"After {_fmt_dt(parana_start, tz)} {p_tz_abbr} on {parana_d.strftime('%b %d')}"
-        if parana_end <= parana_start
-        else f"{parana_d.strftime('%b %d')}, {_fmt_dt(parana_start, tz)} – {_fmt_dt(parana_end, tz)} {p_tz_abbr}"
-    )
 
-    return vaishnava_d, {
+    def _compute_parana_str(fast_day: date) -> str:
+        parana_d = fast_day + timedelta(days=1)
+        p_sr, p_ss, _ = _lookup_sun_events(parana_d.isoformat(), lat_r, lon_r, tz_name, backend, sun_map)
+        dinamana = p_ss - p_sr
+        pratah_end = p_sr + 0.2 * dinamana
+        madhyahna_end = p_sr + 0.6 * dinamana
+        aparahna_end = p_sr + 0.8 * dinamana
+        earliest = max(p_sr, hari_vasara_end)
+
+        # Priority 1: Pratahkal (1st fifth of day, after Hari Vasara)
+        if earliest < pratah_end and earliest < dwadashi_end:
+            p_start = earliest
+            p_end = min(dwadashi_end, pratah_end)
+        else:
+            # Priority 2: Aparahna (4th fifth, avoiding Madhyahna) per classical Drik Panchang rule
+            ap_start = max(earliest, madhyahna_end)
+            ap_end = min(dwadashi_end, aparahna_end)
+            if ap_start < ap_end:
+                p_start, p_end = ap_start, ap_end
+            elif earliest < min(dwadashi_end, p_ss):
+                # Priority 3: remaining Dwadashi daylight before sunset
+                p_start, p_end = earliest, min(dwadashi_end, p_ss)
+            else:
+                p_start, p_end = earliest, dwadashi_end
+
+        p_start_dt = jd_ut_to_datetime(p_start).astimezone(tz)
+        p_end_dt = jd_ut_to_datetime(p_end).astimezone(tz)
+        p_start_d = p_start_dt.date()
+        p_end_d = p_end_dt.date()
+        p_start_tz = p_start_dt.strftime("%Z")
+        p_end_tz = p_end_dt.strftime("%Z")
+        if p_end <= p_start:
+            return f"After {_fmt_dt(p_start, tz)} {p_start_tz} on {p_start_d.strftime('%b %d')}"
+        if p_end_d != p_start_d:
+            tz_s = f" {p_start_tz}" if p_start_tz != p_end_tz else ""
+            return (
+                f"{p_start_d.strftime('%b %d')}, {_fmt_dt(p_start, tz)}{tz_s} – "
+                f"{p_end_d.strftime('%b %d')}, {_fmt_dt(p_end, tz)} {p_end_tz}"
+            )
+        return f"{p_start_d.strftime('%b %d')}, {_fmt_dt(p_start, tz)} – {_fmt_dt(p_end, tz)} {p_end_tz}"
+
+    parana_str = _compute_parana_str(vaishnava_d)
+    extra_out: dict[str, Any] = {
         "smartha_date": smartha_d.isoformat(),
         "vaishnava_date": vaishnava_d.isoformat(),
         "parana_window": parana_str,
     }
+    if smartha_d != vaishnava_d:
+        extra_out["smartha_parana_window"] = _compute_parana_str(smartha_d)
+
+    return vaishnava_d, extra_out
 
 
 def _compute_location_dates(year: int, lat_r: float, lon_r: float, tz_name: str, backend: str) -> list[dict[str, Any]]:

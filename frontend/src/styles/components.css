@@ -794,7 +794,7 @@
 
 .overlap-row {
   display: grid;
-  grid-template-columns: 155px 1fr 78px;
+  grid-template-columns: 155px 1fr 90px;
   align-items: center;
   gap: 12px;
 }
@@ -1667,7 +1667,7 @@
   }
 
   .overlap-row {
-    grid-template-columns: 112px 1fr 54px;
+    grid-template-columns: 108px 1fr 78px;
     gap: 8px;
   }
 

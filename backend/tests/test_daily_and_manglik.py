@@ -617,6 +617,65 @@ def test_manglik_analysis_pair_and_pdf() -> None:
     assert "VedicTimeDemo" in extracted_text
 
 
+def test_manglik_single_equals_partner_mode_1993_jalandhar() -> None:
+    """Same birth details must produce identical charts & degrees in single and partner modes."""
+    from backend.routers.manglik import (
+        ManglikMatchRequest,
+        ManglikPersonInput,
+        api_manglik_check,
+        api_manglik_match,
+    )
+
+    person = ManglikPersonInput(
+        name="Priya",
+        gender="Female",
+        birth_date="1993-08-14",
+        birth_time="10:30",
+        place_name="Jalandhar, Punjab, India",
+        lat=31.32556,
+        lon=75.57917,
+        timezone="Asia/Kolkata",
+    )
+    single = api_manglik_check(person)
+    match = api_manglik_match(ManglikMatchRequest(primary=person, partner=person))
+
+    assert single["manglik"]["placements"] == match["primary"]["manglik"]["placements"]
+    assert single["manglik"]["placements"] == match["partner"]["manglik"]["placements"]
+    assert single["manglik"]["placements"]["lagna_sign"] == "Kanya (Virgo)"
+    assert single["manglik"]["placements"]["mars_sign"] == "Kanya (Virgo)"
+    assert single["manglik"]["placements"]["mars_house_from_lagna"] == 1
+    assert single["manglik"]["placements"]["mars_house_from_moon"] == 4
+    assert single["manglik"]["placements"]["mars_house_from_venus"] == 4
+    assert [r["rule_id"] for r in single["manglik"]["cancellation_rules"] if r["triggered"]] == ["jupiter_aspect"]
+    assert [r["rule_id"] for r in match["partner"]["manglik"]["cancellation_rules"] if r["triggered"]] == ["jupiter_aspect"]
+
+    by_graha = {g["graha"]: g for g in single["d1_tables"]["grahas"]}
+    assert by_graha["Lagna"]["dms"].startswith("26°")
+    assert by_graha["Mars"]["dms"].startswith("07°")
+
+
+def test_festival_card_ny_tradition_split_renders_png() -> None:
+    """NY Saphala Ekadashi 2027 (tradition split) must render a valid 1080x1350 PNG card."""
+    import io
+    from PIL import Image
+    from backend.services.card_renderer import render_festival_card_png
+
+    nyc = get_city_by_slug("new-york")
+    assert nyc is not None
+    matches = find_festival_by_slug("saphala-ekadashi", 2027, nyc["lat"], nyc["lon"], nyc["timezone"], backend="nasa")
+    jan = next(m for m in matches if m["date"].startswith("2027-01"))
+    assert jan["has_tradition_split"] is True
+    png_bytes = render_festival_card_png(
+        festival=jan,
+        city_obj=nyc,
+        year=2027,
+        brand_name="VedicTimeDemo",
+        domain="demo.example.com",
+    )
+    img = Image.open(io.BytesIO(png_bytes))
+    assert img.size == (1080, 1350)
+
+
 # ---------------------------------------------------------------------------
 # 6. Pure-Layer Isolation Check (NASA default never imports swisseph/web/DB)
 # ---------------------------------------------------------------------------

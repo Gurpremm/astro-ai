@@ -305,7 +305,7 @@ export interface ManglikPersonResult {
     D9: VargaChart;
   };
   d1_tables?: {
-    grahas: Array<{ graha: string; retrograde?: boolean }>;
+    grahas: Array<{ graha: string; dms?: string; retrograde?: boolean }>;
   };
   manglik: ManglikAnalysis;
 }

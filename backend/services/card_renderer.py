@@ -545,6 +545,30 @@ def render_festival_card_png(
     draw.line([(margin_x, y_div), (CW - margin_x, y_div)], fill=BORDER_HAIRLINE, width=3)
     draw.line([(margin_x, y_div + 12), (CW - margin_x, y_div + 12)], fill="#E5DCCE", width=2)
 
+    # Helpers & metadata for equal Smartha/Vaishnava display on tradition splits
+    def _pretty_iso(iso_s: str) -> str:
+        from datetime import date as _d
+
+        try:
+            return _d.fromisoformat(iso_s).strftime("%a, %b %d, %Y")
+        except Exception:
+            return iso_s
+
+    def _pretty_iso_short(iso_s: str) -> str:
+        from datetime import date as _d
+
+        try:
+            return _d.fromisoformat(iso_s).strftime("%a, %b %d")
+        except Exception:
+            return iso_s
+
+    extra = festival.get("extra") or {}
+    has_trad_split = bool(
+        festival.get("has_tradition_split")
+        and extra.get("smartha_date")
+        and extra.get("vaishnava_date")
+    )
+
     # Status pill / headline
     differs = bool(festival.get("differs_from_india"))
     y_cards = y_div + 76
@@ -557,11 +581,16 @@ def render_festival_card_png(
     lunar_month = str(festival.get("lunar_month") or "")
     category = str(festival.get("category") or "Observance")
 
-    # Left Card: Local Date
+    # Left Card: Local Date (both traditions at equal weight when split)
     draw.rectangle([(margin_x, y_cards), (margin_x + card_w, y_cards + card_h)], fill=BG_SURFACE, outline=GOOD_BORDER, width=3)
     draw.rectangle([(margin_x, y_cards), (margin_x + 14, y_cards + card_h)], fill=GOOD_INK)
-    draw.text((margin_x + 48, y_cards + 48), _truncate_line(draw, f"LOCAL · {city_short.upper()}", f_label, card_w - 84), fill=GOOD_INK, font=f_label)
-    draw.text((margin_x + 48, y_cards + 126), _truncate_line(draw, local_date, f_date_hero, card_w - 84), fill=INK_PRIMARY, font=f_date_hero)
+    if has_trad_split:
+        draw.text((margin_x + 48, y_cards + 42), _truncate_line(draw, f"LOCAL · {city_short.upper()} (SPLIT)", f_label, card_w - 84), fill=GOOD_INK, font=f_label)
+        draw.text((margin_x + 48, y_cards + 100), _truncate_line(draw, f"Smartha: {_pretty_iso_short(str(extra['smartha_date']))}", f_val, card_w - 84), fill=INK_PRIMARY, font=f_val)
+        draw.text((margin_x + 48, y_cards + 170), _truncate_line(draw, f"Vaishnava: {_pretty_iso_short(str(extra['vaishnava_date']))}", f_val, card_w - 84), fill=INK_PRIMARY, font=f_val)
+    else:
+        draw.text((margin_x + 48, y_cards + 48), _truncate_line(draw, f"LOCAL · {city_short.upper()}", f_label, card_w - 84), fill=GOOD_INK, font=f_label)
+        draw.text((margin_x + 48, y_cards + 126), _truncate_line(draw, local_date, f_date_hero, card_w - 84), fill=INK_PRIMARY, font=f_date_hero)
     draw.line([(margin_x + 48, y_cards + 246), (margin_x + card_w - 40, y_cards + 246)], fill=BORDER_HAIRLINE, width=2)
     meta_local = f"{lunar_month} · {category}" if lunar_month else category
     draw.text((margin_x + 48, y_cards + 282), _truncate_line(draw, meta_local, f_body, card_w - 84), fill=INK_SECONDARY, font=f_body)
@@ -574,17 +603,20 @@ def render_festival_card_png(
     draw.text((rx0 + 48, y_cards + 126), _truncate_line(draw, india_date, f_date_hero, card_w - 84), fill=INK_PRIMARY, font=f_date_hero)
     draw.line([(rx0 + 48, y_cards + 246), (rx0 + card_w - 40, y_cards + 246)], fill=BORDER_HAIRLINE, width=2)
     if differs:
-        status_in = "Different date vs local sunrise"
-        if str(festival.get("date", "")) < str(festival.get("india_date", "")):
-            status_in = "1 day earlier locally"
+        if has_trad_split and str(extra["smartha_date"]) == str(festival.get("india_date", "")):
+            status_in = "Smartha matches India"
+        elif str(festival.get("date", "")) < str(festival.get("india_date", "")):
+            status_in = "Vaishnava: 1 day earlier" if has_trad_split else "1 day earlier locally"
         elif str(festival.get("date", "")) > str(festival.get("india_date", "")):
-            status_in = "1 day later locally"
+            status_in = "Vaishnava: 1 day later" if has_trad_split else "1 day later locally"
+        else:
+            status_in = "Different date vs local sunrise"
         draw.text((rx0 + 48, y_cards + 282), status_in, fill=ACCENT_VERMILION, font=f_body_bold)
     else:
-        draw.text((rx0 + 48, y_cards + 282), "Matches New Delhi date", fill=GOOD_INK, font=f_body_bold)
+        match_lbl = "Matches Vaishnava date" if has_trad_split else "Matches New Delhi date"
+        draw.text((rx0 + 48, y_cards + 282), match_lbl, fill=GOOD_INK, font=f_body_bold)
 
     # Astronomical Timing Ledger
-    extra = festival.get("extra") or {}
     rows: list[tuple[str, str, str, str]] = []
     start_local = str(festival.get("start_local") or "").strip()
     end_local = str(festival.get("end_local") or "").strip()
@@ -628,22 +660,6 @@ def render_festival_card_png(
     elif start_local:
         span_txt = f"{start_local}  to  {end_local}" if end_local else start_local
         rows.append(("ASTRONOMICAL TITHI (LOCAL)", span_txt, f"Computed for {city_name} sunrise", INK_PRIMARY))
-
-    def _pretty_iso(iso_s: str) -> str:
-        from datetime import date as _d
-
-        try:
-            return _d.fromisoformat(iso_s).strftime("%a, %b %d, %Y")
-        except Exception:
-            return iso_s
-
-    def _pretty_iso_short(iso_s: str) -> str:
-        from datetime import date as _d
-
-        try:
-            return _d.fromisoformat(iso_s).strftime("%a, %b %d")
-        except Exception:
-            return iso_s
 
     if extra.get("parana_window"):
         if extra.get("smartha_parana_window"):

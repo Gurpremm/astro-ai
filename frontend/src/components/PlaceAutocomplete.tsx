@@ -7,6 +7,7 @@ interface PlaceAutocompleteProps {
   label: string;
   value: string;
   placeholder?: string;
+  required?: boolean;
   onSelectPlace: (place: { place_name: string; lat: number; lon: number; timezone?: string }) => void;
   onUnresolvedChange?: (unresolved: boolean) => void;
 }
@@ -16,6 +17,7 @@ export const PlaceAutocomplete: React.FC<PlaceAutocompleteProps> = ({
   label,
   value,
   placeholder = 'Type city, state, country…',
+  required = false,
   onSelectPlace,
   onUnresolvedChange,
 }) => {
@@ -112,6 +114,7 @@ export const PlaceAutocomplete: React.FC<PlaceAutocompleteProps> = ({
       <input
         id={id}
         type="text"
+        required={required}
         className="text-input"
         value={displayedValue}
         placeholder={placeholder}

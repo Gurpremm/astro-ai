@@ -28,27 +28,27 @@ const DEFAULT_PRIMARY: ManglikPersonInput = {
   timezone: 'Asia/Kolkata',
 };
 
-const DEFAULT_PARTNER: ManglikPersonInput = {
-  name: 'Partner',
-  gender: 'Male',
-  birth_date: '1994-01-08',
-  birth_time: '01:50',
-  place_name: 'Hoshiarpur, Punjab, India',
-  lat: 31.52026,
-  lon: 75.92624,
-  timezone: 'Asia/Kolkata',
+const EMPTY_PERSON: ManglikPersonInput = {
+  name: '',
+  gender: 'Not specified',
+  birth_date: '',
+  birth_time: '',
+  place_name: '',
+  lat: Number.NaN,
+  lon: Number.NaN,
+  timezone: '',
+};
+
+const getGrahaDms = (res: ManglikCheckResponse | ManglikMatchResponse['primary'] | null | undefined, graha: string): string => {
+  const hit = res?.d1_tables?.grahas?.find((g) => g.graha === graha);
+  return hit?.dms ? hit.dms : '';
 };
 
 export const ManglikPage: React.FC<ManglikPageProps> = ({ user }) => {
   const cfg = useBrandConfig();
-  const [primary, setPrimary] = useState<ManglikPersonInput>({
-    ...DEFAULT_PRIMARY,
-    name: '',
-    birth_date: '1993-08-14',
-    birth_time: '10:30',
-  });
+  const [primary, setPrimary] = useState<ManglikPersonInput>(EMPTY_PERSON);
   const [partnerEnabled, setPartnerEnabled] = useState(false);
-  const [partner, setPartner] = useState<ManglikPersonInput>(DEFAULT_PARTNER);
+  const [partner, setPartner] = useState<ManglikPersonInput>(EMPTY_PERSON);
   const [chartStyle, setChartStyle] = useState<'north' | 'south'>('north');
 
   const [singleResult, setSingleResult] = useState<ManglikCheckResponse | null>(null);
@@ -123,7 +123,9 @@ export const ManglikPage: React.FC<ManglikPageProps> = ({ user }) => {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (primaryPlaceUnresolved || (partnerEnabled && partnerPlaceUnresolved)) {
+    const pMissingCoords = !Number.isFinite(primary.lat) || !Number.isFinite(primary.lon);
+    const qMissingCoords = partnerEnabled && (!Number.isFinite(partner.lat) || !Number.isFinite(partner.lon));
+    if (primaryPlaceUnresolved || pMissingCoords || (partnerEnabled && (partnerPlaceUnresolved || qMissingCoords))) {
       setError('Please select a matching birth city from the dropdown suggestions before checking.');
       return;
     }
@@ -267,9 +269,12 @@ export const ManglikPage: React.FC<ManglikPageProps> = ({ user }) => {
               key={`p1-${sampleResetSeq}`}
               id="input-manglik-place"
               label="Birth place"
+              required
+              placeholder="e.g., Sunnyvale, CA or Jalandhar, India"
               value={primary.place_name}
               onUnresolvedChange={(u) => {
                 setPrimaryPlaceUnresolved(u);
+                if (u && (singleResult || matchResult)) setInputsDirty(true);
                 if (!u) setError('');
               }}
               onSelectPlace={(p) => {
@@ -353,9 +358,12 @@ export const ManglikPage: React.FC<ManglikPageProps> = ({ user }) => {
                 <PlaceAutocomplete
                   id="input-partner-place"
                   label="Partner birth place"
+                  required
+                  placeholder="e.g., Sunnyvale, CA or Jalandhar, India"
                   value={partner.place_name}
                   onUnresolvedChange={(u) => {
                     setPartnerPlaceUnresolved(u);
+                    if (u && (singleResult || matchResult)) setInputsDirty(true);
                     if (!u) setError('');
                   }}
                   onSelectPlace={(p) => {
@@ -374,7 +382,7 @@ export const ManglikPage: React.FC<ManglikPageProps> = ({ user }) => {
           )}
 
           <p className="form-privacy-note">
-            Sample birth details are pre-filled — replace with yours. Details are computed in memory and never saved unless you sign in.
+            Enter birth details above, or click Try Sample Cancelled Chart to preview. Details are computed in memory and never saved unless you sign in.
           </p>
 
           <div className="btn-row" style={{ marginTop: 14 }}>
@@ -440,9 +448,19 @@ export const ManglikPage: React.FC<ManglikPageProps> = ({ user }) => {
                   <span className="member-sample-pill">SAMPLE</span>
                 )}
                 <span className="metric-sub">
-                  Ascendant (Lagna): <strong>{activeManglik.placements.lagna_sign || activePrimary.vargas.D1.lagna_rashi}</strong>
+                  Ascendant (Lagna):{' '}
+                  <strong>
+                    {activeManglik.placements.lagna_sign || activePrimary.vargas.D1.lagna_rashi}
+                  </strong>
+                  {getGrahaDms(activePrimary, 'Lagna') && (
+                    <span className="mono-num"> ({getGrahaDms(activePrimary, 'Lagna')})</span>
+                  )}
+                  {lastSubmitted?.primaryTimeUnknown ? ' [approx]' : ''}
                   {' · '}
                   Mars: <strong>{activeManglik.placements.mars_sign}</strong>
+                  {getGrahaDms(activePrimary, 'Mars') && (
+                    <span className="mono-num"> ({getGrahaDms(activePrimary, 'Mars')})</span>
+                  )}
                 </span>
               </div>
               {(primaryPlace || primaryTz) && (
@@ -461,10 +479,25 @@ export const ManglikPage: React.FC<ManglikPageProps> = ({ user }) => {
                 <div className="mars-audit-cell">
                   <span className="metric-label">From Lagna (D1)</span>
                   <div className="mono-num" style={{ fontWeight: 700, fontSize: 14, marginTop: 2 }}>
-                    House {activeManglik.placements.mars_house_from_lagna}
+                    {lastSubmitted?.primaryTimeUnknown
+                      ? `Approx (noon) · H${activeManglik.placements.mars_house_from_lagna}`
+                      : `House ${activeManglik.placements.mars_house_from_lagna}`}
                   </div>
-                  <div style={{ fontSize: 12, color: activeManglik.placements.from_lagna_dosha ? 'var(--warn-ink)' : 'var(--positive-ink)' }}>
-                    {activeManglik.placements.from_lagna_dosha ? 'Dosha House' : 'Clear'}
+                  <div
+                    style={{
+                      fontSize: 12,
+                      color: lastSubmitted?.primaryTimeUnknown
+                        ? 'var(--warn-ink)'
+                        : activeManglik.placements.from_lagna_dosha
+                          ? 'var(--warn-ink)'
+                          : 'var(--positive-ink)',
+                    }}
+                  >
+                    {lastSubmitted?.primaryTimeUnknown
+                      ? 'Unverified time'
+                      : activeManglik.placements.from_lagna_dosha
+                        ? 'Dosha House'
+                        : 'Clear'}
                   </div>
                 </div>
                 <div className="mars-audit-cell">
@@ -572,8 +605,15 @@ export const ManglikPage: React.FC<ManglikPageProps> = ({ user }) => {
                     <div className="metric-sub" style={{ marginBottom: 4 }}>
                       Ascendant (Lagna):{' '}
                       <strong>{partnerManglik.placements.lagna_sign || partnerResult.vargas.D1.lagna_rashi}</strong>
+                      {getGrahaDms(partnerResult, 'Lagna') && (
+                        <span className="mono-num"> ({getGrahaDms(partnerResult, 'Lagna')})</span>
+                      )}
+                      {lastSubmitted?.partnerTimeUnknown ? ' [approx]' : ''}
                       {' · '}
                       Mars: <strong>{partnerManglik.placements.mars_sign}</strong>
+                      {getGrahaDms(partnerResult, 'Mars') && (
+                        <span className="mono-num"> ({getGrahaDms(partnerResult, 'Mars')})</span>
+                      )}
                     </div>
                     {(p2Place || p2Tz) && (
                       <div className="metric-sub" style={{ marginBottom: 6, fontSize: 12, color: 'var(--ink-muted)' }}>
@@ -585,8 +625,19 @@ export const ManglikPage: React.FC<ManglikPageProps> = ({ user }) => {
                       {partnerManglik.verdict_headline}
                     </div>
                     <div style={{ fontSize: 13, color: 'var(--ink-secondary)', marginBottom: 6 }}>
-                      From Lagna: <strong>H{partnerManglik.placements.mars_house_from_lagna}</strong> (
-                      {partnerManglik.placements.from_lagna_dosha ? 'Dosha' : 'Clear'}) · From Moon:{' '}
+                      From Lagna:{' '}
+                      <strong>
+                        {lastSubmitted?.partnerTimeUnknown
+                          ? `Approx (noon) · H${partnerManglik.placements.mars_house_from_lagna}`
+                          : `H${partnerManglik.placements.mars_house_from_lagna}`}
+                      </strong>{' '}
+                      (
+                      {lastSubmitted?.partnerTimeUnknown
+                        ? 'Unverified time'
+                        : partnerManglik.placements.from_lagna_dosha
+                          ? 'Dosha'
+                          : 'Clear'}
+                      ) · From Moon:{' '}
                       <strong>H{partnerManglik.placements.mars_house_from_moon}</strong> (
                       {partnerManglik.placements.from_moon_dosha ? 'Dosha' : 'Clear'}) · From Venus:{' '}
                       <strong>H{partnerManglik.placements.mars_house_from_venus}</strong> (
@@ -606,6 +657,35 @@ export const ManglikPage: React.FC<ManglikPageProps> = ({ user }) => {
                         {partnerManglik.regional_note}
                       </div>
                     )}
+                    <details style={{ marginTop: 10 }}>
+                      <summary style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-primary)', cursor: 'pointer' }}>
+                        View Partner 2&apos;s 9 classical cancellation rules
+                      </summary>
+                      <ul className="rule-list" style={{ marginTop: 8 }}>
+                        {partnerManglik.cancellation_rules.map((r) => (
+                          <li
+                            key={r.rule_id}
+                            className={`rule-item ${r.triggered ? 'rule-item--triggered' : ''}`}
+                          >
+                            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                              <strong style={{ fontSize: 13.5 }}>
+                                {r.triggered && <CheckCircle2 size={13} style={{ display: 'inline', marginRight: 5 }} />}
+                                {r.title}
+                              </strong>
+                              <span className="metric-label" style={{ whiteSpace: 'nowrap', flexShrink: 0 }}>
+                                {r.triggered ? 'ACTIVE EXEMPTION' : 'Not triggered'}
+                              </span>
+                            </div>
+                            <div style={{ fontSize: 12, color: 'var(--ink-muted)', marginTop: 2 }}>{r.citation}</div>
+                            {r.triggered && (
+                              <div style={{ fontSize: 13, color: 'var(--ink-primary)', marginTop: 4 }}>
+                                {r.explanation}
+                              </div>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
                   </div>
                 );
               })()}

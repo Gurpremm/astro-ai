@@ -267,7 +267,13 @@ def test_panchang_card_festivals_and_seo_routes(isolated_env) -> None:
     html_bay = client.get("/panchang/bay-area")
     assert html_bay.status_code == 200
     assert "Bay Area" in html_bay.text
-    assert "/api/panchang/bay-area/card.png" in html_bay.text
+    assert re.search(r"/api/panchang/bay-area/card\.png\?date=\d{4}-\d{2}-\d{2}", html_bay.text)
+    assert '<meta property="og:image:width" content="1080" />' in html_bay.text
+    assert '<meta property="og:image:height" content="1350" />' in html_bay.text
+    assert (
+        "Bay Area, CA daily Panchang: local sunrise timings, Rahu Kaal, Ekadashi, and festival dates."
+        in html_bay.text
+    )
     assert "Jyotish Vani" not in html_bay.text
     assert "Swiss Ephemeris" not in html_bay.text
 

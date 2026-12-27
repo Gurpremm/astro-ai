@@ -28,7 +28,8 @@ export const ShareCardModal: React.FC<ShareCardModalProps> = ({
 
   const cardUrl = `/api/panchang/${encodeURIComponent(citySlug)}/card.png?date=${encodeURIComponent(dateStr)}`;
   const sharePageUrl = `${window.location.origin}/panchang/${citySlug}`;
-  const shareText = `${cityLabel} Panchang (${dateDisplay}): ${tithiName}. Avoid starts (Rahu Kaal): ${rahuKaal}. ${sharePageUrl}`;
+  const shortDate = dateDisplay.replace(/,\s*\d{4}$/, '');
+  const shareText = `${cityLabel} Panchang (${shortDate}) — ${tithiName} · Rahu Kaal: ${rahuKaal} ${sharePageUrl}`;
   const whatsappHref = `https://wa.me/?text=${encodeURIComponent(shareText)}`;
 
   const handleCopy = () => {

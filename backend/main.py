@@ -7,8 +7,10 @@ import json
 import re
 import threading
 from contextlib import asynccontextmanager
+from datetime import datetime
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request, Response
@@ -154,12 +156,17 @@ def sitemap_xml() -> Response:
     return Response(content=xml, media_type="application/xml; charset=utf-8")
 
 
+def _city_today_iso(city_obj: dict[str, Any] | None) -> str:
+    tz_name = city_obj["timezone"] if city_obj else "America/Los_Angeles"
+    return datetime.now(ZoneInfo(tz_name)).date().isoformat()
+
+
 def _build_route_seo(clean_path: str) -> dict[str, Any]:
     settings = get_settings()
     brand = settings.brand_name
     base = settings.app_base_url.rstrip("/")
     canonical = f"{base}/{clean_path}" if clean_path else f"{base}/"
-    og_image = f"{base}/api/panchang/bay-area/card.png"
+    og_image = f"{base}/api/panchang/bay-area/card.png?date={_city_today_iso(None)}"
     title = f"{brand} — Daily Vedic Panchang, Family Timing & Manglik Second Opinion"
     desc = (
         "Clean, ad-free local sunrise Panchang, 5-profile Family Daily Timing, and classical "
@@ -180,10 +187,10 @@ def _build_route_seo(clean_path: str) -> dict[str, Any]:
         city_slug = city_obj["slug"] if city_obj else parts[1]
         title = f"{city_name} Today's Panchang, Tithi & Rahu Kaal | {brand}"
         desc = (
-            f"Exact local sunrise Panchang for {city_name}: today's Tithi & Nakshatra end times, "
-            "Abhijit Muhurta, Rahu Kaal, and US-vs-India festival split alerts."
+            f"{city_name} daily Panchang: local sunrise timings, "
+            "Rahu Kaal, Ekadashi, and festival dates."
         )
-        og_image = f"{base}/api/panchang/{city_slug}/card.png"
+        og_image = f"{base}/api/panchang/{city_slug}/card.png?date={_city_today_iso(city_obj)}"
         ld_json = {
             "@context": "https://schema.org",
             "@type": "WebPage",
@@ -202,7 +209,7 @@ def _build_route_seo(clean_path: str) -> dict[str, Any]:
             f"Verify the exact {year_str} sunrise observance date for {fest_title} in {city_name}, "
             "including Smartha/Vaishnava timing and India IST date differences."
         )
-        og_image = f"{base}/api/panchang/{city_slug}/card.png"
+        og_image = f"{base}/api/panchang/{city_slug}/card.png?date={_city_today_iso(city_obj)}"
         ld_json = {
             "@context": "https://schema.org",
             "@type": "Event",
@@ -248,6 +255,8 @@ def _inject_meta_into_html(raw_html: str, seo: dict[str, Any]) -> str:
             f'<meta property="og:description" content="{safe_desc}" />',
             f'<meta property="og:url" content="{safe_canon}" />',
             f'<meta property="og:image" content="{safe_img}" />',
+            '<meta property="og:image:width" content="1080" />',
+            '<meta property="og:image:height" content="1350" />',
             '<meta name="twitter:card" content="summary_large_image" />',
             f'<meta name="twitter:title" content="{safe_title}" />',
             f'<meta name="twitter:description" content="{safe_desc}" />',

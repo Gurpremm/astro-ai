@@ -188,7 +188,7 @@ export const PanchangPage: React.FC<PanchangPageProps> = ({ cities, initialCityS
               {activeDisplayCity} Panchang — {data?.date_display || dateStr || 'Today'}
             </h1>
             <p className="hero-subtitle">
-              Exact Vedic Tithi, Nakshatra end times, and auspicious/avoid clock windows anchored to local sunrise.
+              Daily Tithi, Nakshatra, and Rahu Kaal in local time.
             </p>
           </div>
           <div className="page-header-actions">

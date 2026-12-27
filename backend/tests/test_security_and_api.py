@@ -287,48 +287,137 @@ def test_panchang_card_festivals_and_seo_routes(isolated_env) -> None:
 # 5. Family Profiles (Max 5), Sample Demo & Cached Daily Explainer
 # ---------------------------------------------------------------------------
 def test_family_profiles_cap_and_daily_explain_cache(isolated_env) -> None:
+    from datetime import datetime, timedelta
+    from zoneinfo import ZoneInfo
+    from backend.db import User
+
+    TestSession = isolated_env
     client = TestClient(app)
 
-    sample = client.get("/api/daily/sample?city=bay-area&date=2026-12-16")
+    la_today = datetime.now(ZoneInfo("America/Los_Angeles")).date()
+    future_iso = (la_today + timedelta(days=3)).isoformat()
+    past_iso = (la_today - timedelta(days=2)).isoformat()
+
+    sample = client.get(f"/api/daily/sample?city=bay-area&date={future_iso}")
     assert sample.status_code == 200
     assert len(sample.json()["timing"]["members"]) == 4
 
-    _login_client(client, "family@example.com")
-    for idx in range(5):
-        res = client.post(
-            "/api/daily/profiles",
+    # Guest POST /api/daily/family: 1 member today = 200, 2 members = 403, past/future date = 403
+    one_member = {
+        "name": "Self",
+        "relationship_label": "Self",
+        "birth_date": "1990-05-10",
+        "birth_time": "08:30",
+        "place_name": "Bay Area, CA",
+        "lat": 37.3688,
+        "lon": -122.0363,
+        "timezone": "America/Los_Angeles",
+    }
+    assert client.post("/api/daily/family", json={"city_slug": "bay-area", "members": [one_member]}).status_code == 200
+    r_two = client.post(
+        "/api/daily/family",
+        json={"city_slug": "bay-area", "members": [one_member, {**one_member, "name": "Partner"}]},
+    )
+    assert r_two.status_code == 403 and r_two.json()["detail"]["code"] == "FOUNDING_REQUIRED"
+    r_future = client.post(
+        "/api/daily/family",
+        json={"city_slug": "bay-area", "date": future_iso, "members": [one_member]},
+    )
+    assert r_future.status_code == 403 and r_future.json()["detail"]["code"] == "FOUNDING_REQUIRED"
+    r_past = client.post(
+        "/api/daily/family",
+        json={"city_slug": "bay-area", "date": past_iso, "members": [one_member]},
+    )
+    assert r_past.status_code == 403 and r_past.json()["detail"]["code"] == "FOUNDING_REQUIRED"
+
+    # Spoofed sample IDs & mixed sample/real must be blocked (P0 #1)
+    r_spoof = client.post(
+        "/api/daily/family",
+        json={
+            "city_slug": "bay-area",
+            "date": future_iso,
+            "members": [
+                {**one_member, "id": "sample-1"},
+                {**one_member, "id": "sample-2"},
+            ],
+        },
+    )
+    assert r_spoof.status_code == 403 and r_spoof.json()["detail"]["code"] == "FOUNDING_REQUIRED"
+    r_mixed = client.post(
+        "/api/daily/family",
+        json={
+            "city_slug": "bay-area",
+            "members": [{"id": "sample-aarav", "name": "Aarav"}, one_member],
+        },
+    )
+    assert r_mixed.status_code == 403 and r_mixed.json()["detail"]["code"] == "FOUNDING_REQUIRED"
+
+    # Valid canonical sample IDs on future date are allowed and ignore spoofed birth fields
+    r_valid_sample = client.post(
+        "/api/daily/family",
+        json={
+            "city_slug": "bay-area",
+            "date": future_iso,
+            "members": [{"id": "sample-aarav", "name": "Spoofed", "birth_date": "2005-01-01", "birth_time": "00:00"}],
+        },
+    )
+    assert r_valid_sample.status_code == 200
+    assert r_valid_sample.json()["members"][0]["name"] == "Aarav (Self)"
+
+    # Timezone spoofing on US coords must NOT bypass today-only gate (P1 #2)
+    tomorrow_utc14 = datetime.now(ZoneInfo("Pacific/Kiritimati")).date().isoformat()
+    if tomorrow_utc14 != la_today.isoformat():
+        r_tz_spoof = client.post(
+            "/api/daily/family",
             json={
-                "name": f"Family {idx + 1}",
-                "relationship_label": "Member",
-                "birth_date": "1990-05-10",
-                "birth_time": "08:30",
-                "place_name": "Bay Area, CA",
                 "lat": 37.3688,
                 "lon": -122.0363,
-                "timezone": "America/Los_Angeles",
+                "timezone": "Pacific/Kiritimati",
+                "date": tomorrow_utc14,
+                "members": [one_member],
             },
         )
+        assert r_tz_spoof.status_code == 403 and r_tz_spoof.json()["detail"]["code"] == "FOUNDING_REQUIRED"
+
+    # Free signed-in account: 1 saved profile allowed, 2nd = 403, non-today my-family = 403
+    _login_client(client, "family@example.com")
+    first_prof = client.post("/api/daily/profiles", json={**one_member, "name": "Family 1"})
+    assert first_prof.status_code == 200
+    second_free = client.post("/api/daily/profiles", json={**one_member, "name": "Family 2"})
+    assert second_free.status_code == 403 and second_free.json()["detail"]["code"] == "FOUNDING_REQUIRED"
+    non_today = client.get(f"/api/daily/my-family?date={future_iso}")
+    assert non_today.status_code == 403 and non_today.json()["detail"]["code"] == "FOUNDING_REQUIRED"
+
+    # Upgrade to Founding Member -> up to 5 profiles & arbitrary dates unlocked
+    with TestSession() as db:
+        u = db.query(User).filter(User.email == "family@example.com").first()
+        u.founding_member_active = True
+        db.commit()
+
+    for idx in range(1, 5):
+        res = client.post("/api/daily/profiles", json={**one_member, "name": f"Family {idx + 1}"})
         assert res.status_code == 200
 
     # 6th profile must fail with 400
     sixth = client.post(
         "/api/daily/profiles",
-        json={
-            "name": "Family 6",
-            "relationship_label": "Member",
-            "birth_date": "1992-01-01",
-            "birth_time": "09:00",
-            "place_name": "Bay Area, CA",
-            "lat": 37.3688,
-            "lon": -122.0363,
-            "timezone": "America/Los_Angeles",
-        },
+        json={**one_member, "name": "Family 6", "birth_date": "1992-01-01", "birth_time": "09:00"},
     )
     assert sixth.status_code == 400
 
-    my_fam = client.get("/api/daily/my-family?date=2026-12-16")
+    my_fam = client.get(f"/api/daily/my-family?date={future_iso}")
     assert my_fam.status_code == 200
     assert len(my_fam.json()["timing"]["members"]) == 5
+
+    # If Founding lapses, my-family preserves DB rows but caps timing calculation to 1 (P1 #7)
+    with TestSession() as db:
+        u = db.query(User).filter(User.email == "family@example.com").first()
+        u.founding_member_active = False
+        db.commit()
+    lapsed = client.get("/api/daily/my-family")
+    assert lapsed.status_code == 200
+    assert len(lapsed.json()["profiles"]) == 5
+    assert len(lapsed.json()["timing"]["members"]) == 1
 
     # Daily explainer caches cleanly (1st uncached, 2nd cached)
     explain_payload = {

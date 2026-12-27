@@ -1455,6 +1455,59 @@
   line-height: 1.35;
 }
 
+/* ---------------- Family Pack Option A+ Gates ---------------- */
+
+.daily-date-gate {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.daily-date-input {
+  width: auto;
+  min-height: 40px;
+  padding: 6px 12px;
+}
+
+.daily-gate-btn {
+  min-height: 40px;
+  padding: 6px 12px;
+  font-size: 13px;
+}
+
+.daily-upsell-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+  padding: 14px 18px;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-strong);
+  border-left: 3px solid var(--accent-brass);
+  font-size: 13.5px;
+  color: var(--ink-secondary);
+}
+
+.daily-upsell-copy {
+  flex: 1 1 360px;
+  min-width: 0;
+}
+
+.daily-upsell-btn {
+  min-height: 40px;
+  padding: 8px 14px;
+  font-size: 13.5px;
+  flex-shrink: 0;
+}
+
+.daily-upsell-strip strong {
+  color: var(--ink-primary);
+}
+
 /* ---------------- Footer ---------------- */
 
 .site-footer {
@@ -1628,6 +1681,18 @@
   .family-spotlight-actions .btn-secondary,
   .family-spotlight-textlink {
     min-height: 44px;
+  }
+
+  .daily-date-gate {
+    width: 100%;
+  }
+
+  .daily-date-gate .text-input,
+  .daily-date-gate .btn-secondary,
+  .daily-upsell-strip .btn-primary {
+    flex: 1 1 auto;
+    min-height: 44px;
+    width: 100%;
   }
 
   .btn-row .btn-primary,

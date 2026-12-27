@@ -16,12 +16,22 @@ from backend.db import FamilyProfile, User, get_db
 from backend.geo.cities import get_city_by_slug
 from backend.geo.resolver import resolve_birth_datetime
 from backend.jyotish.daily_timing import compute_family_daily_timing, extract_natal_timing_profile
-from backend.services.auth_service import require_user
+from backend.services.auth_service import get_optional_user, require_user
 from backend.services.llm_service import explain_daily_timing
 from backend.services.rate_limit import require_rate_limit
 
 router = APIRouter(prefix="/api/daily", tags=["daily"])
 _TF = TimezoneFinder()
+
+FREE_PROFILE_LIMIT = 1
+FOUNDING_PROFILE_LIMIT = 5
+
+
+def _raise_founding_required(message: str) -> None:
+    raise HTTPException(
+        status_code=403,
+        detail={"code": "FOUNDING_REQUIRED", "message": message},
+    )
 
 SAMPLE_FAMILY_PROFILES = [
     {
@@ -69,6 +79,7 @@ SAMPLE_FAMILY_PROFILES = [
         "timezone": "America/Los_Angeles",
     },
 ]
+_SAMPLE_BY_ID = {p["id"]: p for p in SAMPLE_FAMILY_PROFILES}
 
 
 class FamilyMemberInput(BaseModel):
@@ -234,11 +245,34 @@ def api_daily_sample(
 
 
 @router.post("/family")
-def api_daily_family(req: FamilyTimingRequest) -> dict[str, Any]:
+def api_daily_family(
+    req: FamilyTimingRequest,
+    user: User | None = Depends(get_optional_user),
+) -> dict[str, Any]:
+    is_founding = bool(user and user.founding_member_active)
+    # Prevent timezone spoofing (e.g. Pacific/Kiritimati on US coords) for non-Founding callers
+    req_tz = req.timezone
+    if not is_founding and req.lat is not None and req.lon is not None:
+        req_tz = _TF.timezone_at(lat=req.lat, lng=req.lon) or "UTC"
     target_date, lat, lon, tz_name, label = _resolve_city_target(
-        req.city_slug, req.lat, req.lon, req.timezone, req.city_label, req.date
+        req.city_slug, req.lat, req.lon, req_tz, req.city_label, req.date
     )
-    engine_members = [_normalize_member_for_engine(m, i) for i, m in enumerate(req.members)]
+    all_sample = bool(req.members) and all(m.id in _SAMPLE_BY_ID for m in req.members)
+    city_today = datetime.now(ZoneInfo(tz_name)).date().isoformat()
+    if all_sample:
+        # Never trust client-supplied birth/natal fields for sample IDs
+        engine_members = [_SAMPLE_BY_ID[m.id] for m in req.members]
+    else:
+        if not is_founding:
+            if len(req.members) > FREE_PROFILE_LIMIT:
+                _raise_founding_required(
+                    "Free preview includes 1 personal chart. Unlock up to 5 family charts with the Founding Family Pack."
+                )
+            if req.date and target_date != city_today:
+                _raise_founding_required(
+                    "Checking past or future dates is included in the Founding Family Pack."
+                )
+        engine_members = [_normalize_member_for_engine(m, i) for i, m in enumerate(req.members)]
     settings = get_settings()
     return compute_family_daily_timing(
         members=engine_members,
@@ -271,8 +305,18 @@ def api_create_saved_profile(
     user: User = Depends(require_user),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    existing_count = db.query(FamilyProfile).filter(FamilyProfile.user_id == user.id).count()
-    if existing_count >= 5:
+    # Serialize per-user profile creation to prevent TOCTOU race past 1 (free) or 5 (founding)
+    locked_user = db.query(User).filter(User.id == user.id).with_for_update().first()
+    if not locked_user:
+        raise HTTPException(status_code=401, detail="Sign in required.")
+    existing_count = db.query(FamilyProfile).filter(FamilyProfile.user_id == locked_user.id).count()
+    is_founding = bool(locked_user.founding_member_active)
+    limit = FOUNDING_PROFILE_LIMIT if is_founding else FREE_PROFILE_LIMIT
+    if existing_count >= limit:
+        if not is_founding:
+            _raise_founding_required(
+                "Free accounts include 1 personal chart (Self). Unlock up to 5 family members with the Founding Family Pack."
+            )
         raise HTTPException(status_code=400, detail="Maximum of 5 family profiles per account.")
 
     try:
@@ -409,9 +453,17 @@ def api_get_my_family_timing(
 
     city_slug = city or user.home_city_slug or "bay-area"
     target_date, lat, lon, tz_name, label = _resolve_city_target(city_slug, None, None, None, "", date)
+    is_founding = bool(user.founding_member_active)
+    city_today = datetime.now(ZoneInfo(tz_name)).date().isoformat()
+    if date and target_date != city_today and not is_founding:
+        _raise_founding_required(
+            "Checking past or future dates is included in the Founding Family Pack."
+        )
+    # Preserve extra legacy/lapsed profiles in DB, but only compute timing for allowed tier limit
+    timing_profiles = profiles if is_founding else profiles[:FREE_PROFILE_LIMIT]
     settings = get_settings()
     timing = compute_family_daily_timing(
-        members=profiles,
+        members=timing_profiles,
         date_str=target_date,
         lat=lat,
         lon=lon,

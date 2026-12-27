@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Cake, Pencil, Plus, Sparkles, Trash2, Users } from 'lucide-react';
+import { Cake, Lock, Pencil, Plus, Sparkles, Trash2, Users } from 'lucide-react';
 import { CheckoutModal } from '../components/CheckoutModal';
 import { CitySelector } from '../components/CitySelector';
 import { HouseholdOverlapStrip } from '../components/HouseholdOverlapStrip';
@@ -133,11 +133,21 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
 
   const [explanations, setExplanations] = useState<Record<string, { text: string; loading: boolean }>>({});
   const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [userProfilesLoadedFor, setUserProfilesLoadedFor] = useState<string | null>(null);
 
   const prevUserIdRef = useRef<string | null>(null);
   const syncInFlightRef = useRef(false);
   const demoTriggeredRef = useRef(false);
+  const addTriggeredRef = useRef(false);
   const mountedRef = useRef(true);
+
+  const isFounding = Boolean(user?.founding_member_active);
+  const maxMembers = isFounding ? 5 : 1;
+  const realMembers = members.filter((m) => !String(m.id || '').startsWith('sample-'));
+  const isSampleView = members.length > 0 && members.every((m) => String(m.id || '').startsWith('sample-'));
+  const canPickAnyDate = isFounding || isSampleView;
+  const atFreeCap = !isFounding && realMembers.length >= 1;
+  const userProfilesReady = !user || userProfilesLoadedFor === user.id;
 
   useEffect(() => {
     mountedRef.current = true;
@@ -155,18 +165,30 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
       setTiming(null);
       return;
     }
+    const allSample = nextMembers.every((m) => String(m.id || '').startsWith('sample-'));
     setLoading(true);
     setExplanations({});
     try {
+      if (allSample) {
+        const res = await fetchSampleFamily(slug, dt || undefined);
+        setMembers(res.sample_profiles);
+        setTiming(res.timing);
+        if (!dt) setDateStr(res.timing.date);
+        return;
+      }
       const res = await computeFamilyTiming({
         city_slug: slug,
-        date: dt || undefined,
-        members: nextMembers,
+        date: undefined,
+        members: nextMembers.slice(0, 1),
       });
       setTiming(res);
-      if (!dt) setDateStr(res.date);
+      setDateStr(res.date);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Unable to recalculate timing.');
+      if (err instanceof ApiError && err.code === 'FOUNDING_REQUIRED') {
+        setCheckoutOpen(true);
+      } else {
+        setError(err instanceof ApiError ? err.message : 'Unable to recalculate timing.');
+      }
     } finally {
       setLoading(false);
     }
@@ -179,7 +201,7 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
     prevUserIdRef.current = currId;
     if (currId) return;
 
-    const stored = readGuestStorage();
+    const stored = readGuestStorage().slice(0, 1);
     const timer = window.setTimeout(() => {
       if (prevId && !currId) {
         setMembers(stored);
@@ -191,7 +213,7 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
         setCitySyncedForUser(null);
       }
       if (stored.length > 0) {
-        void refreshGuestTiming(stored, effectiveCitySlug, dateStr || undefined);
+        void refreshGuestTiming(stored, effectiveCitySlug);
       }
     }, 0);
     return () => window.clearTimeout(timer);
@@ -206,12 +228,13 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
 
     syncInFlightRef.current = true;
     let active = true;
+    const syncDate = user.founding_member_active ? dateStr || undefined : undefined;
 
     (async () => {
       try {
-        const existingRes = await fetchMyFamily(user.home_city_slug || citySlug, dateStr || undefined);
+        const existingRes = await fetchMyFamily(user.home_city_slug || citySlug, syncDate);
         const existingKeys = new Set(existingRes.profiles.map((p) => dedupeKey(p)));
-        let slotsLeft = Math.max(0, 5 - existingRes.profiles.length);
+        let slotsLeft = Math.max(0, (user.founding_member_active ? 5 : 1) - existingRes.profiles.length);
         const remaining: DailyMemberInput[] = [];
         let syncedCount = 0;
 
@@ -247,7 +270,7 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
         if (!active) return;
 
         if (syncedCount > 0) {
-          const refreshed = await fetchMyFamily(user.home_city_slug || citySlug, dateStr || undefined);
+          const refreshed = await fetchMyFamily(user.home_city_slug || citySlug, syncDate);
           if (!active) return;
           setMembers(refreshed.profiles);
           setTiming(refreshed.timing);
@@ -270,29 +293,33 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
   useEffect(() => {
     if (!user) return;
     let active = true;
-    fetchMyFamily(citySlug, dateStr || undefined)
+    const reqDate = user.founding_member_active ? dateStr || undefined : undefined;
+    fetchMyFamily(citySlug, reqDate)
       .then((res) => {
         if (!active) return;
         setMembers(res.profiles);
         setTiming(res.timing);
-        if (res.timing && !dateStr) setDateStr(res.timing.date);
+        if (res.timing && (!dateStr || !user.founding_member_active)) setDateStr(res.timing.date);
       })
-      .catch(() => undefined);
+      .catch(() => undefined)
+      .finally(() => {
+        if (active) setUserProfilesLoadedFor(user.id);
+      });
     return () => {
       active = false;
     };
   }, [user, citySlug, dateStr]);
 
   // Auto-load 4-person sample demo once when arriving via /daily?demo=1 as a guest with no saved members.
-  // Uses mountedRef (not effect-local active flag) so React StrictMode's simulated unmount doesn't drop the response.
+  // Sets ref and strips query INSIDE the timer callback so React StrictMode's simulated unmount retries cleanly.
   useEffect(() => {
     if (!authResolved || demoTriggeredRef.current || user) return;
     const params = new URLSearchParams(window.location.search);
     if (params.get('demo') !== '1') return;
     if (readGuestStorage().length > 0) return;
-    demoTriggeredRef.current = true;
     const timer = window.setTimeout(() => {
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || demoTriggeredRef.current) return;
+      demoTriggeredRef.current = true;
       setError('');
       setSyncNotice('');
       setEditingId(null);
@@ -319,6 +346,26 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authResolved, user]);
+
+  // Auto-open DOB form (or Founding Pass gate if at free cap) when arriving via /daily?add=1.
+  // Waits for userProfilesReady and sets ref inside the callback so StrictMode never cancels it.
+  useEffect(() => {
+    if (!authResolved || !userProfilesReady || addTriggeredRef.current) return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('add') !== '1') return;
+    const timer = window.setTimeout(() => {
+      if (!mountedRef.current || addTriggeredRef.current) return;
+      addTriggeredRef.current = true;
+      window.history.replaceState({}, '', '/daily');
+      if (atFreeCap) {
+        setCheckoutOpen(true);
+      } else {
+        setEditingId(null);
+        setShowForm(true);
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [authResolved, userProfilesReady, atFreeCap]);
 
   const resetForm = () => {
     setEditingId(null);
@@ -376,7 +423,11 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
       return;
     }
     const isEditing = Boolean(editingId);
-    if (!isEditing && members.length >= 5) {
+    if (!isEditing && realMembers.length >= maxMembers) {
+      if (!isFounding) {
+        setCheckoutOpen(true);
+        return;
+      }
       setError('Up to 5 family profiles are supported per household view.');
       return;
     }
@@ -400,18 +451,23 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
         } else {
           await saveFamilyProfile(payload);
         }
-        const refreshed = await fetchMyFamily(citySlug, dateStr || undefined);
+        const refreshed = await fetchMyFamily(citySlug, isFounding ? dateStr || undefined : undefined);
         setMembers(refreshed.profiles);
         setTiming(refreshed.timing);
         resetForm();
       } catch (err) {
-        setError(err instanceof ApiError ? err.message : 'Could not save family profile.');
+        if (err instanceof ApiError && err.code === 'FOUNDING_REQUIRED') {
+          setCheckoutOpen(true);
+        } else {
+          setError(err instanceof ApiError ? err.message : 'Could not save family profile.');
+        }
       }
       return;
     }
 
     if (isEditing && editingId) {
-      // Strip precomputed natal fields so backend recomputes Moon/Nakshatra/Tithi
+      // Strip precomputed natal fields so backend recomputes Moon/Nakshatra/Tithi.
+      // Preserve any extra legacy profiles stored in localStorage instead of silently truncating them.
       const updatedList = members.map((m) =>
         m.id === editingId
           ? {
@@ -430,7 +486,7 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
       setMembers(updatedList);
       writeGuestStorage(updatedList);
       resetForm();
-      await refreshGuestTiming(updatedList, citySlug, dateStr || undefined);
+      await refreshGuestTiming(updatedList, citySlug);
       return;
     }
 
@@ -438,26 +494,30 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
       id: `guest-${Date.now()}`,
       ...payload,
     };
-    const nextList = [...members.filter((m) => !String(m.id || '').startsWith('sample-')), guestMember].slice(0, 5);
+    const nextList = [guestMember];
     setMembers(nextList);
     writeGuestStorage(nextList);
     resetForm();
-    await refreshGuestTiming(nextList, citySlug, dateStr || undefined);
+    await refreshGuestTiming(nextList, citySlug);
   };
 
   const handleRemoveMember = async (memberId: string) => {
     if (editingId === memberId) resetForm();
     if (user && !memberId.startsWith('sample-') && !memberId.startsWith('guest-')) {
-      await deleteFamilyProfile(memberId).catch(() => undefined);
-      const refreshed = await fetchMyFamily(citySlug, dateStr || undefined);
-      setMembers(refreshed.profiles);
-      setTiming(refreshed.timing);
+      try {
+        await deleteFamilyProfile(memberId);
+        const refreshed = await fetchMyFamily(citySlug, isFounding ? dateStr || undefined : undefined);
+        setMembers(refreshed.profiles);
+        setTiming(refreshed.timing);
+      } catch (err) {
+        setError(err instanceof ApiError ? err.message : 'Unable to remove profile.');
+      }
       return;
     }
     const nextList = members.filter((m, idx) => (m.id || `member-${idx}`) !== memberId);
     setMembers(nextList);
     if (!user) writeGuestStorage(nextList);
-    await refreshGuestTiming(nextList, citySlug, dateStr || undefined);
+    await refreshGuestTiming(nextList, citySlug, isSampleView ? dateStr || undefined : undefined);
   };
 
   const handleExplainMember = async (
@@ -531,21 +591,41 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
             }
           }}
         />
-        <input
-          id="input-daily-date"
-          type="date"
-          className="text-input"
-          style={{ width: 'auto', minHeight: 40, padding: '6px 12px' }}
-          aria-label="Target local date"
-          value={dateStr || timing?.date || ''}
-          onChange={(e) => {
-            const val = e.target.value;
-            setDateStr(val);
-            if (!user && members.length > 0 && val) {
-              void refreshGuestTiming(members, citySlug, val);
+        <div className="daily-date-gate">
+          <input
+            id="input-daily-date"
+            type="date"
+            className="text-input daily-date-input"
+            aria-label="Target local date"
+            disabled={!canPickAnyDate}
+            aria-describedby={!canPickAnyDate ? 'date-gate-hint' : undefined}
+            title={
+              canPickAnyDate
+                ? 'Choose any date'
+                : 'Today only on free plan — unlock future dates with Founding Family Pack'
             }
-          }}
-        />
+            value={dateStr || timing?.date || ''}
+            onChange={(e) => {
+              if (!canPickAnyDate) return;
+              const val = e.target.value;
+              setDateStr(val);
+              if ((!user || isSampleView) && members.length > 0 && val) {
+                void refreshGuestTiming(members, citySlug, val);
+              }
+            }}
+          />
+          {!canPickAnyDate && (
+            <button
+              id="btn-unlock-dates"
+              type="button"
+              className="btn-secondary daily-gate-btn"
+              onClick={() => setCheckoutOpen(true)}
+            >
+              <Lock size={14} aria-hidden="true" />
+              <span id="date-gate-hint">Future Dates — ${cfg.dailyFoundingPriceUsd}/yr</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {syncNotice && <div id="guest-sync-banner" className="info-banner">{syncNotice}</div>}
@@ -562,28 +642,42 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
               <Users size={16} />
               Try Sample 4-Person Family
             </button>
-            <button
-              id="btn-toggle-add-member"
-              type="button"
-              className="btn-secondary"
-              disabled={!editingId && members.length >= 5}
-              onClick={() => {
-                if (showForm && !editingId) {
-                  resetForm();
-                } else {
-                  setEditingId(null);
-                  setNewName('');
-                  setNewRel('Self');
-                  setNewBirthDate('1991-04-18');
-                  setNewBirthTime('07:45');
-                  setNewPlace(DEFAULT_PLACE);
-                  setShowForm(true);
-                }
-              }}
-            >
-              <Plus size={16} />
-              Add Family Member ({members.length}/5)
-            </button>
+            {!editingId && atFreeCap ? (
+              <button
+                id="btn-toggle-add-member"
+                type="button"
+                className="btn-secondary"
+                onClick={() => setCheckoutOpen(true)}
+              >
+                <Lock size={15} aria-hidden="true" />
+                Add Family #2–#5 — ${cfg.dailyFoundingPriceUsd}/yr
+              </button>
+            ) : (
+              <button
+                id="btn-toggle-add-member"
+                type="button"
+                className="btn-secondary"
+                disabled={!editingId && realMembers.length >= maxMembers}
+                onClick={() => {
+                  if (showForm && !editingId) {
+                    resetForm();
+                  } else {
+                    setEditingId(null);
+                    setNewName('');
+                    setNewRel('Self');
+                    setNewBirthDate('1991-04-18');
+                    setNewBirthTime('07:45');
+                    setNewPlace(DEFAULT_PLACE);
+                    setShowForm(true);
+                  }
+                }}
+              >
+                <Plus size={16} />
+                {!isFounding && realMembers.length === 0
+                  ? 'Check Your DOB (1 Free)'
+                  : `Add Family Member (${realMembers.length}/${maxMembers})`}
+              </button>
+            )}
           </div>
 
           {!user && (
@@ -796,6 +890,26 @@ export const DailyFamilyPage: React.FC<DailyFamilyPageProps> = ({
               );
             })}
           </section>
+
+          {!isFounding && realMembers.length >= 1 && (
+            <div className="daily-upsell-strip" role="region" aria-label="Unlock 5 family charts">
+              <span className="daily-upsell-copy">
+                Showing your <strong>1 free personal chart</strong> for today.
+                {realMembers.length > 1
+                  ? ` Your ${realMembers.length - 1} additional saved ${realMembers.length - 1 === 1 ? 'profile is' : 'profiles are'} kept safe and unlock with the Founding Family Pack.`
+                  : ' Add Partner, Parents & Kids (up to 5), Household Overlap, and future dates with the Founding Family Pack.'}
+              </span>
+              <button
+                id="btn-upsell-unlock-family"
+                type="button"
+                className="btn-primary daily-upsell-btn"
+                onClick={() => setCheckoutOpen(true)}
+              >
+                <Lock size={14} aria-hidden="true" />
+                Unlock 5 Family Charts — ${cfg.dailyFoundingPriceUsd}/yr
+              </button>
+            </div>
+          )}
         </>
       )}
 

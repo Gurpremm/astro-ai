@@ -94,6 +94,11 @@ def _get_engine() -> tuple[Any, Any, Any, Any, dict[str, Any], float, float]:
             # Leave 2-day margin so sunrise/sunset bracketing (+/-1.5d) stays inside kernel bounds
             _JD_MIN = max(seg_starts) + 2.0
             _JD_MAX = min(seg_ends) - 2.0
+            # Prime jplephem DAF lazy mmap under lock so concurrent warmup/request threads cannot race
+            t_prime = _TS.ut1_jd(_J2000_JD)
+            earth_prime = _EARTH.at(t_prime)
+            earth_prime.observe(_SUN)
+            earth_prime.observe(_MOON)
 
         return _TS, _EARTH, _MOON, _SUN, _BODIES, _JD_MIN, _JD_MAX
 

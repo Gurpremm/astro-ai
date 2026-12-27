@@ -14,11 +14,46 @@ interface PanchangPageProps {
 }
 
 const MAX_CLIENT_CACHE = 64;
-const panchangClientCache = new Map<string, PanchangResponse>();
+const CLIENT_CACHE_TTL_MS = 5 * 60 * 1000;
+
+interface CachedEntry {
+  data: PanchangResponse;
+  cachedAt: number;
+}
+
+const panchangClientCache = new Map<string, CachedEntry>();
+
+function cityTodayIso(tzName?: string): string {
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: tzName || undefined,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+  } catch {
+    return new Date().toISOString().slice(0, 10);
+  }
+}
+
+function getCachedPanchang(key: string, isTodayRequest: boolean): PanchangResponse | undefined {
+  const entry = panchangClientCache.get(key);
+  if (!entry) return undefined;
+  const expired = Date.now() - entry.cachedAt > CLIENT_CACHE_TTL_MS;
+  const rolledMidnight = isTodayRequest && entry.data.date !== cityTodayIso(entry.data.timezone);
+  if (expired || rolledMidnight) {
+    panchangClientCache.delete(key);
+    return undefined;
+  }
+  // True LRU: refresh recency on read
+  panchangClientCache.delete(key);
+  panchangClientCache.set(key, entry);
+  return entry.data;
+}
 
 function setCachedPanchang(key: string, value: PanchangResponse): void {
   if (panchangClientCache.has(key)) panchangClientCache.delete(key);
-  panchangClientCache.set(key, value);
+  panchangClientCache.set(key, { data: value, cachedAt: Date.now() });
   if (panchangClientCache.size > MAX_CLIENT_CACHE) {
     const oldest = panchangClientCache.keys().next().value;
     if (oldest) panchangClientCache.delete(oldest);
@@ -32,17 +67,29 @@ function shiftDateIso(dateStr: string, deltaDays: number): string {
 }
 
 export const PanchangPage: React.FC<PanchangPageProps> = ({ cities, initialCitySlug }) => {
-  const [citySlug, setCitySlug] = useState(initialCitySlug || 'bay-area');
-  const [customPlace, setCustomPlace] = useState<{
-    name: string;
-    lat: number;
-    lon: number;
-    timezone?: string;
+  const normalizedRouteCity = initialCitySlug || 'bay-area';
+  const [customState, setCustomState] = useState<{
+    routeCity: string;
+    place: {
+      name: string;
+      lat: number;
+      lon: number;
+      timezone?: string;
+    };
   } | null>(null);
-  const [dateStr, setDateStr] = useState<string>('');
-  const requestKey = customPlace
-    ? `coords:${customPlace.lat}:${customPlace.lon}:${dateStr}`
-    : `city:${citySlug}:${dateStr}`;
+  const [dateState, setDateState] = useState<{ routeKey: string; value: string }>({
+    routeKey: '',
+    value: '',
+  });
+  const citySlug = normalizedRouteCity;
+  const customPlace = customState && customState.routeCity === normalizedRouteCity ? customState.place : null;
+  const activeRouteKey = customPlace
+    ? `coords:${customPlace.lat}:${customPlace.lon}:${customPlace.timezone || ''}`
+    : `city:${citySlug}`;
+  const dateStr = dateState.routeKey === activeRouteKey ? dateState.value : '';
+  const isTodayRequest = !dateStr;
+  const requestKey = `${activeRouteKey}:${dateStr}`;
+
   const [fetchState, setFetchState] = useState<{
     key: string;
     data: PanchangResponse | null;
@@ -51,30 +98,36 @@ export const PanchangPage: React.FC<PanchangPageProps> = ({ cities, initialCityS
   const [showHoras, setShowHoras] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
 
+  const customLat = customPlace?.lat;
+  const customLon = customPlace?.lon;
+  const customTz = customPlace?.timezone;
+  const customName = customPlace?.name;
+
   useEffect(() => {
     let active = true;
-    const cached = panchangClientCache.get(requestKey);
+    const cached = getCachedPanchang(requestKey, isTodayRequest);
     if (cached) {
-      trackEvent('page_view', window.location.pathname, customPlace ? 'custom' : citySlug);
+      trackEvent('page_view', window.location.pathname, customLat !== undefined ? 'custom_coords' : citySlug);
       return;
     }
 
-    const req = customPlace
-      ? fetchCoordsPanchang({
-          lat: customPlace.lat,
-          lon: customPlace.lon,
-          timezone: customPlace.timezone,
-          city_label: customPlace.name,
-          date: dateStr || undefined,
-        })
-      : fetchCityPanchang(citySlug, dateStr || undefined);
+    const req =
+      customLat !== undefined && customLon !== undefined && customName !== undefined
+        ? fetchCoordsPanchang({
+            lat: customLat,
+            lon: customLon,
+            timezone: customTz,
+            city_label: customName,
+            date: dateStr || undefined,
+          })
+        : fetchCityPanchang(citySlug, dateStr || undefined);
 
     req
       .then((res) => {
         if (!active) return;
         setCachedPanchang(requestKey, res);
         setFetchState({ key: requestKey, data: res, error: '' });
-        trackEvent('page_view', window.location.pathname, customPlace ? 'custom' : citySlug);
+        trackEvent('page_view', window.location.pathname, customLat !== undefined ? 'custom_coords' : citySlug);
       })
       .catch((err) => {
         if (!active) return;
@@ -88,12 +141,12 @@ export const PanchangPage: React.FC<PanchangPageProps> = ({ cities, initialCityS
     return () => {
       active = false;
     };
-  }, [requestKey, citySlug, customPlace, dateStr]);
+  }, [requestKey, citySlug, customLat, customLon, customTz, customName, dateStr, isTodayRequest]);
 
-  const cachedNow = panchangClientCache.get(requestKey);
+  const cachedNow = getCachedPanchang(requestKey, isTodayRequest);
   const data = cachedNow ?? fetchState.data;
   const loading = !cachedNow && fetchState.key !== requestKey;
-  const error = cachedNow ? '' : fetchState.error;
+  const error = cachedNow ? '' : fetchState.key === requestKey ? fetchState.error : '';
 
   const activeDisplayCity =
     data?.city_label ||
@@ -127,14 +180,9 @@ export const PanchangPage: React.FC<PanchangPageProps> = ({ cities, initialCityS
                   <span className="mono-num">{data.tz_abbr}</span>
                 </>
               )}
-              {loading && data && (
-                <>
-                  <span>·</span>
-                  <span className="updating-indicator" role="status" aria-live="polite">
-                    Updating…
-                  </span>
-                </>
-              )}
+              <span className="updating-indicator" role="status" aria-live="polite">
+                {loading && data ? '· Updating…' : ''}
+              </span>
             </div>
             <h1 className="hero-h1">
               {activeDisplayCity} Panchang — {data?.date_display || dateStr || 'Today'}
@@ -148,7 +196,7 @@ export const PanchangPage: React.FC<PanchangPageProps> = ({ cities, initialCityS
               id="btn-share-whatsapp"
               type="button"
               className="btn-whatsapp"
-              disabled={!data}
+              disabled={!data || loading}
               onClick={() => setShareOpen(true)}
             >
               <Share2 size={16} />
@@ -163,13 +211,17 @@ export const PanchangPage: React.FC<PanchangPageProps> = ({ cities, initialCityS
           cities={cities}
           activeSlug={customPlace ? '' : citySlug}
           onSelectCitySlug={(slug) => {
-            setCustomPlace(null);
-            setCitySlug(slug);
+            setCustomState(null);
+            setDateState({ routeKey: `city:${slug}`, value: '' });
             trackEvent('city_switch', `/panchang/${slug}`, slug);
             navigateTo(`/panchang/${slug}`);
           }}
           onSelectCustomPlace={(place) => {
-            setCustomPlace(place);
+            setCustomState({ routeCity: normalizedRouteCity, place });
+            setDateState({
+              routeKey: `coords:${place.lat}:${place.lon}:${place.timezone || ''}`,
+              value: '',
+            });
             trackEvent('city_switch', window.location.pathname, 'custom_coords');
           }}
         />
@@ -180,7 +232,11 @@ export const PanchangPage: React.FC<PanchangPageProps> = ({ cities, initialCityS
             type="button"
             className="step-btn"
             aria-label="Previous day"
-            onClick={() => data && setDateStr(shiftDateIso(data.date, -1))}
+            disabled={!data}
+            onClick={() => {
+              const base = dateStr || data?.date;
+              if (base) setDateState({ routeKey: activeRouteKey, value: shiftDateIso(base, -1) });
+            }}
           >
             <ChevronLeft size={16} />
           </button>
@@ -188,7 +244,7 @@ export const PanchangPage: React.FC<PanchangPageProps> = ({ cities, initialCityS
             id="btn-today"
             type="button"
             className="step-btn"
-            onClick={() => setDateStr('')}
+            onClick={() => setDateState({ routeKey: activeRouteKey, value: '' })}
           >
             Today
           </button>
@@ -199,7 +255,7 @@ export const PanchangPage: React.FC<PanchangPageProps> = ({ cities, initialCityS
             aria-label="Pick Gregorian date"
             value={dateStr || data?.date || ''}
             onChange={(e) => {
-              if (e.target.value) setDateStr(e.target.value);
+              if (e.target.value) setDateState({ routeKey: activeRouteKey, value: e.target.value });
             }}
           />
           <button
@@ -207,7 +263,11 @@ export const PanchangPage: React.FC<PanchangPageProps> = ({ cities, initialCityS
             type="button"
             className="step-btn"
             aria-label="Next day"
-            onClick={() => data && setDateStr(shiftDateIso(data.date, 1))}
+            disabled={!data}
+            onClick={() => {
+              const base = dateStr || data?.date;
+              if (base) setDateState({ routeKey: activeRouteKey, value: shiftDateIso(base, 1) });
+            }}
           >
             <ChevronRight size={16} />
           </button>
@@ -223,7 +283,11 @@ export const PanchangPage: React.FC<PanchangPageProps> = ({ cities, initialCityS
       ) : null}
 
       {data && (
-        <div className={loading ? 'panchang-content is-updating' : 'panchang-content'}>
+        <div
+          className={loading ? 'panchang-content is-updating' : 'panchang-content'}
+          aria-busy={loading}
+          inert={loading || undefined}
+        >
           <section className="editorial-card" aria-label="Today's Solar Timeline and 5 Vedic Limbs">
             <SolarTimeline data={data} />
 

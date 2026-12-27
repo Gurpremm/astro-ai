@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import logging
 from datetime import datetime
 from functools import lru_cache
 from typing import Any
@@ -20,6 +21,7 @@ from backend.jyotish.panchang import compute_day_panchang
 from backend.services.card_renderer import render_panchang_card_png
 from backend.services.rate_limit import require_rate_limit
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api", tags=["panchang"])
 _TF = TimezoneFinder()
 
@@ -95,8 +97,10 @@ def warm_flagship_cities_cache() -> None:
                     settings.ephemeris_backend,
                 )
             except Exception:
+                logger.warning("Panchang warmup failed for %s", city_obj.get("slug"), exc_info=True)
                 continue
     except Exception:
+        logger.warning("Panchang warmup aborted", exc_info=True)
         return
 
 

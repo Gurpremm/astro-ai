@@ -86,11 +86,11 @@ const AppShell: React.FC = () => {
 
     const panchangMatch = clean.match(/^\/panchang\/([a-z0-9-]+)$/);
     if (panchangMatch) {
-      return <PanchangPage key={panchangMatch[1]} cities={cities} initialCitySlug={panchangMatch[1]} />;
+      return <PanchangPage cities={cities} initialCitySlug={panchangMatch[1]} />;
     }
 
     const defaultCity = user?.home_city_slug || 'bay-area';
-    return <PanchangPage key={defaultCity} cities={cities} initialCitySlug={defaultCity} />;
+    return <PanchangPage cities={cities} initialCitySlug={defaultCity} />;
   };
 
   return (

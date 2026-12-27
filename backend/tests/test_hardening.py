@@ -591,3 +591,42 @@ def test_panchang_week_endpoint() -> None:
     assert client.get("/api/panchang/bay-area/week?days=8").status_code == 422
     assert client.get("/api/panchang/bay-area/week?days=0").status_code == 422
     assert client.get("/api/panchang/nonexistent-city/week").status_code == 404
+
+
+def test_festival_card_png_and_og_meta_and_daily_cache() -> None:
+    import io
+    from PIL import Image
+    from backend.jyotish.daily_timing import _compute_natal_fields_cached
+
+    client = TestClient(app)
+
+    # Saphala Ekadashi 2027 Bay Area card PNG
+    r1 = client.get("/api/festivals/2027/bay-area/saphala-ekadashi/card.png")
+    assert r1.status_code == 200
+    assert r1.headers.get("content-type") == "image/png"
+    assert "max-age=1800" in r1.headers.get("cache-control", "")
+    assert r1.content.startswith(b"\x89PNG")
+    img = Image.open(io.BytesIO(r1.content))
+    assert img.size == (1080, 1350)
+
+    # Makar Sankranti 2027 Bay Area card PNG
+    r2 = client.get("/api/festivals/2027/bay-area/makar-sankranti/card.png")
+    assert r2.status_code == 200
+    assert r2.content.startswith(b"\x89PNG")
+
+    # Bounds & 404 handling
+    assert client.get("/api/festivals/2027/bay-area/nonexistent-fest/card.png").status_code == 404
+    assert client.get("/api/festivals/2027/no-such-city/saphala-ekadashi/card.png").status_code == 404
+    assert client.get("/api/festivals/2020/bay-area/saphala-ekadashi/card.png").status_code == 422
+
+    # SSR HTML og:image points to dedicated festival card PNG
+    html_res = client.get("/saphala-ekadashi/2027/bay-area")
+    assert html_res.status_code == 200
+    assert "/api/festivals/2027/bay-area/saphala-ekadashi/card.png" in html_res.text
+
+    # Sample family caches natal Moon/Nakshatra fields on repeat calls
+    _compute_natal_fields_cached.cache_clear()
+    assert client.get("/api/daily/sample?city=bay-area").status_code == 200
+    hits_before = _compute_natal_fields_cached.cache_info().hits
+    assert client.get("/api/daily/sample?city=bay-area").status_code == 200
+    assert _compute_natal_fields_cached.cache_info().hits >= hits_before + 4

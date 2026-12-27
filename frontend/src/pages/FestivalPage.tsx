@@ -63,17 +63,33 @@ export const FestivalPage: React.FC<FestivalPageProps> = ({
   return (
     <div className="page-container">
       <div className="page-header">
-        <div className="eyebrow-row">
-          <span>US / Canada / Australia vs India Date Check</span>
-          <span>·</span>
-          <span>{year} Calendar</span>
+        <div className="page-header-row">
+          <div className="page-header-main">
+            <div className="eyebrow-row">
+              <span>US / Canada / Australia vs India Date Check</span>
+              <span>·</span>
+              <span>{year} Calendar</span>
+            </div>
+            <h1 className="hero-h1">
+              {fest?.name || fallbackFestName} {year} in {data?.city.name || fallbackCityName}
+            </h1>
+            <p className="hero-subtitle">
+              Exact local sunrise observance date compared automatically against New Delhi (IST) so your household never fasts or celebrates on the wrong calendar day.
+            </p>
+          </div>
+          <div className="page-header-actions">
+            <button
+              id="btn-share-whatsapp"
+              type="button"
+              className="btn-whatsapp"
+              disabled={loading || !fest}
+              onClick={() => setShareOpen(true)}
+            >
+              <Share2 size={16} />
+              Share on WhatsApp
+            </button>
+          </div>
         </div>
-        <h1 className="hero-h1">
-          {fest?.name || fallbackFestName} {year} in {data?.city.name || fallbackCityName}
-        </h1>
-        <p className="hero-subtitle">
-          Exact local sunrise observance date compared automatically against New Delhi (IST) so your household never fasts or celebrates on the wrong calendar day.
-        </p>
       </div>
 
       <div className="controls-bar">
@@ -172,38 +188,58 @@ export const FestivalPage: React.FC<FestivalPageProps> = ({
           <section className="editorial-card editorial-card--subtle">
             <div className="btn-row">
               <button
-                id="btn-share-whatsapp"
+                id="btn-share-whatsapp-bottom"
                 type="button"
-                className="btn-whatsapp"
+                className="btn-secondary"
                 onClick={() => setShareOpen(true)}
               >
                 <Share2 size={16} />
-                Share {data.city.short_name} Card on WhatsApp
+                Share {data.city.short_name} Date Card
               </button>
               <a
-                href="/daily"
+                href="/daily?add=1"
                 className="btn-primary"
                 onClick={(e) => {
                   e.preventDefault();
-                  navigateTo('/daily');
+                  navigateTo('/daily?add=1');
                 }}
               >
                 <Users size={16} />
-                Check Your Family&apos;s Daily Timing
+                Check Your DOB (1 Free)
               </a>
             </div>
           </section>
 
-          <ShareCardModal
-            open={shareOpen}
-            citySlug={data.city.slug}
-            cityLabel={data.city.name}
-            dateStr={fest.date}
-            dateDisplay={fest.date_display}
-            tithiName={fest.name}
-            rahuKaal="See card"
-            onClose={() => setShareOpen(false)}
-          />
+          {(() => {
+            const sharePageUrl = `${window.location.origin}/${festivalSlug}/${year}/${data.city.slug}`;
+            const shortLocal = fest.date_display.replace(/,\s*\d{4}$/, '');
+            const shortIndia = fest.india_date_display.replace(/,\s*\d{4}$/, '');
+            const extraDetail = fest.extra.parana_window
+              ? ` · Parana: ${fest.extra.parana_window}`
+              : fest.extra.transition_instant
+                ? ` · Ingress: ${fest.extra.transition_instant}`
+                : '';
+            const customShareText = fest.differs_from_india
+              ? `${fest.name} ${year} — ${data.city.name}: ${shortLocal} vs India: ${shortIndia}${extraDetail} ${sharePageUrl}`
+              : `${fest.name} ${year} in ${data.city.name}: ${shortLocal} (matches India)${extraDetail} ${sharePageUrl}`;
+            return (
+              <ShareCardModal
+                open={shareOpen}
+                citySlug={data.city.slug}
+                cityLabel={data.city.name}
+                dateStr={fest.date}
+                dateDisplay={fest.date_display}
+                tithiName={fest.name}
+                rahuKaal=""
+                modalTitle={`${fest.name} ${year} Card`}
+                customCardUrl={`/api/festivals/${year}/${encodeURIComponent(data.city.slug)}/${encodeURIComponent(festivalSlug)}/card.png`}
+                customSharePageUrl={sharePageUrl}
+                customShareText={customShareText}
+                customDownloadFilename={`${festivalSlug}-${year}-${data.city.slug}.png`}
+                onClose={() => setShareOpen(false)}
+              />
+            );
+          })()}
         </>
       )}
     </div>

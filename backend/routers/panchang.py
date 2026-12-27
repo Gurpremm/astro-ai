@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import copy
 import logging
+import re
+import time
 from datetime import datetime, timedelta
 from functools import lru_cache
 from typing import Any
@@ -16,9 +18,9 @@ from timezonefinder import TimezoneFinder
 from backend.config import get_settings
 from backend.geo.cities import get_city_by_slug, list_flagship_cities
 from backend.geo.resolver import search_places
-from backend.jyotish.festivals import find_festival_by_slug, get_festivals_for_year
+from backend.jyotish.festivals import FESTIVAL_SLUG_ALIASES, find_festival_by_slug, get_festivals_for_year
 from backend.jyotish.panchang import compute_day_panchang
-from backend.services.card_renderer import render_panchang_card_png
+from backend.services.card_renderer import render_festival_card_png, render_panchang_card_png
 from backend.services.rate_limit import require_rate_limit
 
 logger = logging.getLogger(__name__)
@@ -81,9 +83,10 @@ def _cached_compute_day_panchang(
 
 
 def warm_flagship_cities_cache() -> None:
-    """Pre-warm today + next 6 days of Panchang cache for all flagship metros in the background."""
+    """Pre-warm today + next 6 days of Panchang cache, yielding the GIL between entries."""
     try:
         settings = get_settings()
+        should_yield = settings.environment != "test"
         cities = list_flagship_cities()
         city_today: dict[str, str] = {}
         # Pass 1: warm today (offset 0) for all flagship cities first
@@ -103,6 +106,11 @@ def warm_flagship_cities_cache() -> None:
             except Exception:
                 logger.warning("Panchang warmup failed for %s", city_obj.get("slug"), exc_info=True)
                 continue
+            if should_yield:
+                time.sleep(0.05)
+        # Brief pause before Pass 2 so early live requests win the CPU on 0.1 vCPU hosts
+        if should_yield:
+            time.sleep(2.0)
         # Pass 2: warm offsets +1..+6 so the 7-day strip is hot immediately
         for city_obj in cities:
             base_iso = city_today.get(city_obj["slug"])
@@ -129,6 +137,8 @@ def warm_flagship_cities_cache() -> None:
                         exc_info=True,
                     )
                     continue
+                if should_yield:
+                    time.sleep(0.15)
     except Exception:
         logger.warning("Panchang warmup aborted", exc_info=True)
         return
@@ -315,6 +325,69 @@ def api_city_festivals(
         "festivals": items,
         "ephemeris_credit": settings.ephemeris_credit,
     }
+
+
+@lru_cache(maxsize=64)
+def _cached_render_festival_card_png(
+    year: int,
+    city_slug: str,
+    festival_slug: str,
+    brand_name: str,
+    domain: str,
+    backend: str,
+) -> bytes:
+    city_obj = get_city_by_slug(city_slug)
+    if not city_obj:
+        raise LookupError(f"Unknown city slug: {city_slug}")
+    matches = find_festival_by_slug(
+        festival_slug,
+        year,
+        city_obj["lat"],
+        city_obj["lon"],
+        city_obj["timezone"],
+        backend=backend,
+    )
+    if not matches:
+        raise LookupError(f"No festival found for slug '{festival_slug}' in {year}.")
+    return render_festival_card_png(
+        festival=matches[0],
+        city_obj=city_obj,
+        year=year,
+        brand_name=brand_name,
+        domain=domain,
+    )
+
+
+@router.get("/festivals/{year}/{city}/{festival_slug}/card.png")
+def api_festival_card_png(year: int, city: str, festival_slug: str) -> Response:
+    if year < 2025 or year > 2030:
+        raise HTTPException(status_code=422, detail="Supported festival years are 2025 through 2030.")
+    city_obj = get_city_by_slug(city)
+    if not city_obj:
+        raise HTTPException(status_code=404, detail=f"Unknown city slug: {city}")
+    raw_slug = festival_slug.strip().lower().replace("_", "-")
+    canonical_slug = FESTIVAL_SLUG_ALIASES.get(raw_slug, raw_slug)
+    safe_filename_slug = re.sub(r"[^a-z0-9-]+", "-", canonical_slug).strip("-") or "festival"
+    settings = get_settings()
+    try:
+        png_bytes = _cached_render_festival_card_png(
+            year,
+            city_obj["slug"],
+            canonical_slug,
+            settings.brand_name,
+            settings.domain,
+            settings.ephemeris_backend,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    return Response(
+        content=png_bytes,
+        media_type="image/png",
+        headers={
+            "Cache-Control": "public, max-age=1800",
+            "Content-Disposition": f'inline; filename="{safe_filename_slug}-{year}-{city_obj["slug"]}.png"',
+        },
+    )
 
 
 @router.get("/festivals/{year}/{city}/{festival_slug}")

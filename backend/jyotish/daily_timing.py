@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import copy
 from datetime import datetime
+from functools import lru_cache
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -44,6 +46,29 @@ CHANDRABALA_META: dict[int, tuple[str, int]] = {
 BENEFIC_HORA_LORDS = {"Jupiter", "Venus", "Mercury", "Moon"}
 
 
+@lru_cache(maxsize=256)
+def _compute_natal_fields_cached(
+    birth_date: str,
+    birth_time: str,
+    tz_name: str,
+    ayanamsha: str,
+    backend: str,
+) -> tuple[int, int, int, str, str]:
+    dt_local = datetime.strptime(f"{birth_date} {birth_time}", "%Y-%m-%d %H:%M:%S").replace(
+        tzinfo=ZoneInfo(tz_name)
+    )
+    jd_ut = datetime_to_jd_ut(dt_local)
+    sun_lon, moon_lon = compute_sun_moon_longitudes(jd_ut, ayanamsha=ayanamsha, backend=backend)
+
+    moon_rashi = int(norm_deg(moon_lon) // 30.0) % 12
+    nak_idx = min(int(norm_deg(moon_lon) // (360.0 / 27.0)), 26)
+    diff = norm_deg(moon_lon - sun_lon)
+    tithi_idx = min(int(diff // 12.0), 29)
+    sun_rashi = int(norm_deg(sun_lon) // 30.0) % 12
+    approx_masa = HINDU_MONTHS[(sun_rashi + 1) % 12]
+    return moon_rashi, nak_idx, (tithi_idx % 15) + 1, ("Shukla" if tithi_idx < 15 else "Krishna"), approx_masa
+
+
 def extract_natal_timing_profile(member: dict[str, Any], *, backend: str | None = None) -> dict[str, Any]:
     """Resolve natal Moon/Nakshatra/Birth-Tithi fields from either precomputed or birth details."""
     if "natal_moon_rashi" in member and "natal_nakshatra_index" in member:
@@ -68,19 +93,11 @@ def extract_natal_timing_profile(member: dict[str, Any], *, backend: str | None 
         birth_time = f"{birth_time}:00"
     tz_name = str(member["timezone"]).strip()
     ayanamsha = str(member.get("ayanamsha") or "lahiri").strip().lower()
+    selected_backend = get_ephemeris_backend(backend)
 
-    dt_local = datetime.strptime(f"{birth_date} {birth_time}", "%Y-%m-%d %H:%M:%S").replace(
-        tzinfo=ZoneInfo(tz_name)
+    moon_rashi, nak_idx, birth_tithi_num, birth_paksha, approx_masa = _compute_natal_fields_cached(
+        birth_date, birth_time, tz_name, ayanamsha, selected_backend
     )
-    jd_ut = datetime_to_jd_ut(dt_local)
-    sun_lon, moon_lon = compute_sun_moon_longitudes(jd_ut, ayanamsha=ayanamsha, backend=backend)
-
-    moon_rashi = int(norm_deg(moon_lon) // 30.0) % 12
-    nak_idx = min(int(norm_deg(moon_lon) // (360.0 / 27.0)), 26)
-    diff = norm_deg(moon_lon - sun_lon)
-    tithi_idx = min(int(diff // 12.0), 29)
-    sun_rashi = int(norm_deg(sun_lon) // 30.0) % 12
-    approx_masa = HINDU_MONTHS[(sun_rashi + 1) % 12]
 
     return {
         "id": member.get("id", ""),
@@ -90,8 +107,8 @@ def extract_natal_timing_profile(member: dict[str, Any], *, backend: str | None 
         "natal_moon_sign": RASHIS[moon_rashi]["sanskrit"],
         "natal_moon_english": RASHIS[moon_rashi]["english"],
         "natal_nakshatra": NAKSHATRAS[nak_idx]["name"],
-        "birth_tithi_number": (tithi_idx % 15) + 1,
-        "birth_paksha": "Shukla" if tithi_idx < 15 else "Krishna",
+        "birth_tithi_number": birth_tithi_num,
+        "birth_paksha": birth_paksha,
         "birth_lunar_month": approx_masa,
     }
 
@@ -260,6 +277,7 @@ def compute_family_daily_timing(
     city_label: str = "",
     *,
     backend: str | None = None,
+    day_panchang: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Compute side-by-side Family Daily Timing for 1 to 5 profiles in a single city."""
     if not members:
@@ -268,15 +286,16 @@ def compute_family_daily_timing(
         raise ValueError("Family Daily Timing supports up to 5 family profiles.")
 
     selected_backend = get_ephemeris_backend(backend)
-    day_panchang = compute_day_panchang(
-        date_str=date_str,
-        lat=lat,
-        lon=lon,
-        tz_name=tz_name,
-        city_label=city_label,
-        backend=selected_backend,
-        include_upcoming_festivals=True,
-    )
+    if day_panchang is None:
+        day_panchang = compute_day_panchang(
+            date_str=date_str,
+            lat=lat,
+            lon=lon,
+            tz_name=tz_name,
+            city_label=city_label,
+            backend=selected_backend,
+            include_upcoming_festivals=True,
+        )
 
     member_results = [
         compute_member_daily_timing(m, day_panchang, backend=selected_backend)
@@ -303,6 +322,6 @@ def compute_family_daily_timing(
         },
         "summary_counts": counts,
         "members": member_results,
-        "upcoming_festivals": day_panchang["upcoming_festivals"],
+        "upcoming_festivals": copy.deepcopy(day_panchang["upcoming_festivals"]),
         "ephemeris_credit": day_panchang["ephemeris_credit"],
     }

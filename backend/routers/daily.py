@@ -16,6 +16,7 @@ from backend.db import FamilyProfile, User, get_db
 from backend.geo.cities import get_city_by_slug
 from backend.geo.resolver import resolve_birth_datetime
 from backend.jyotish.daily_timing import compute_family_daily_timing, extract_natal_timing_profile
+from backend.routers.panchang import _cached_compute_day_panchang
 from backend.services.auth_service import get_optional_user, require_user
 from backend.services.llm_service import explain_daily_timing
 from backend.services.rate_limit import require_rate_limit
@@ -232,6 +233,9 @@ def api_daily_sample(
 ) -> dict[str, Any]:
     target_date, lat, lon, tz_name, label = _resolve_city_target(city, None, None, None, "", date)
     settings = get_settings()
+    day_panchang = _cached_compute_day_panchang(
+        target_date, round(lat, 3), round(lon, 3), tz_name, label, "lahiri", settings.ephemeris_backend
+    )
     timing = compute_family_daily_timing(
         members=SAMPLE_FAMILY_PROFILES,
         date_str=target_date,
@@ -240,6 +244,7 @@ def api_daily_sample(
         tz_name=tz_name,
         city_label=label,
         backend=settings.ephemeris_backend,
+        day_panchang=day_panchang,
     )
     return {"sample_profiles": SAMPLE_FAMILY_PROFILES, "timing": timing}
 
@@ -274,6 +279,9 @@ def api_daily_family(
                 )
         engine_members = [_normalize_member_for_engine(m, i) for i, m in enumerate(req.members)]
     settings = get_settings()
+    day_panchang = _cached_compute_day_panchang(
+        target_date, round(lat, 3), round(lon, 3), tz_name, label, "lahiri", settings.ephemeris_backend
+    )
     return compute_family_daily_timing(
         members=engine_members,
         date_str=target_date,
@@ -282,6 +290,7 @@ def api_daily_family(
         tz_name=tz_name,
         city_label=label,
         backend=settings.ephemeris_backend,
+        day_panchang=day_panchang,
     )
 
 
@@ -462,6 +471,9 @@ def api_get_my_family_timing(
     # Preserve extra legacy/lapsed profiles in DB, but only compute timing for allowed tier limit
     timing_profiles = profiles if is_founding else profiles[:FREE_PROFILE_LIMIT]
     settings = get_settings()
+    day_panchang = _cached_compute_day_panchang(
+        target_date, round(lat, 3), round(lon, 3), tz_name, label, "lahiri", settings.ephemeris_backend
+    )
     timing = compute_family_daily_timing(
         members=timing_profiles,
         date_str=target_date,
@@ -470,6 +482,7 @@ def api_get_my_family_timing(
         tz_name=tz_name,
         city_label=label,
         backend=settings.ephemeris_backend,
+        day_panchang=day_panchang,
     )
     return {"profiles": profiles, "timing": timing}
 

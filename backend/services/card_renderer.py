@@ -484,3 +484,196 @@ def render_panchang_card_png(
     buf = io.BytesIO()
     out_img.save(buf, format="PNG", optimize=True)
     return buf.getvalue()
+
+
+def render_festival_card_png(
+    festival: dict[str, Any],
+    city_obj: dict[str, Any],
+    year: int,
+    brand_name: str,
+    domain: str,
+) -> bytes:
+    """Render a crisp 2x-supersampled 1080x1350 Editorial Almanac Festival Date-Split PNG card."""
+    img = Image.new("RGB", (CW, CH), BG_PARCHMENT)
+    draw = ImageDraw.Draw(img)
+
+    f_eyebrow = _load_font(MONO_BOLD_CANDIDATES, 42)
+    f_title = _load_font(SERIF_BOLD_CANDIDATES, 108)
+    f_sub = _load_font(SANS_REG_CANDIDATES, 48)
+    f_label = _load_font(MONO_BOLD_CANDIDATES, 36)
+    f_date_hero = _load_font(SERIF_BOLD_CANDIDATES, 68)
+    f_val = _load_font(SERIF_BOLD_CANDIDATES, 56)
+    f_val_mono = _load_font(MONO_BOLD_CANDIDATES, 46)
+    f_body = _load_font(SANS_REG_CANDIDATES, 44)
+    f_body_bold = _load_font(SANS_BOLD_CANDIDATES, 44)
+    f_footer = _load_font(MONO_REG_CANDIDATES, 36)
+
+    margin_x = 128
+    inner_w = CW - margin_x * 2
+
+    # Top vermilion rule & double-hairline editorial frame
+    draw.rectangle([(0, 0), (CW, 24)], fill=ACCENT_VERMILION)
+    draw.rectangle([(56, 72), (CW - 56, CH - 64)], outline=BORDER_HAIRLINE, width=3)
+    draw.rectangle([(70, 86), (CW - 70, CH - 78)], outline="#E5DCCE", width=2)
+
+    # Masthead
+    draw.text((margin_x, 140), brand_name.upper(), fill=ACCENT_VERMILION, font=f_eyebrow)
+    draw.text(
+        (CW - margin_x, 140),
+        f"LOCAL VS INDIA · {year}",
+        fill=INK_MUTED,
+        font=f_eyebrow,
+        anchor="ra",
+    )
+
+    fest_name = str(festival.get("name") or "Festival")
+    fest_slug = str(festival.get("slug") or "")
+    city_name = str(city_obj.get("name") or "")
+    city_short = str(city_obj.get("short_name") or city_name.split(",")[0])
+    city_slug = str(city_obj.get("slug") or "")
+    region_label = str(city_obj.get("region_label") or city_obj.get("timezone") or "")
+
+    title_lines = _wrap_lines(draw, fest_name, f_title, inner_w, max_lines=2)
+    y_title = 230
+    for i, line in enumerate(title_lines):
+        draw.text((margin_x, y_title + i * 124), line, fill=INK_PRIMARY, font=f_title)
+    y_sub = y_title + len(title_lines) * 124 + 20
+    sub_line = f"{city_name} · {region_label}" if region_label else city_name
+    draw.text((margin_x, y_sub), _truncate_line(draw, sub_line, f_sub, inner_w), fill=INK_SECONDARY, font=f_sub)
+
+    y_div = y_sub + 96
+    draw.line([(margin_x, y_div), (CW - margin_x, y_div)], fill=BORDER_HAIRLINE, width=3)
+    draw.line([(margin_x, y_div + 12), (CW - margin_x, y_div + 12)], fill="#E5DCCE", width=2)
+
+    # Status pill / headline
+    differs = bool(festival.get("differs_from_india"))
+    y_cards = y_div + 64
+    card_gap = 44
+    card_w = (inner_w - card_gap) // 2
+    card_h = 396
+
+    local_date = str(festival.get("date_display") or festival.get("date") or "-")
+    india_date = str(festival.get("india_date_display") or festival.get("india_date") or "-")
+    lunar_month = str(festival.get("lunar_month") or "")
+    category = str(festival.get("category") or "Observance")
+
+    # Left Card: Local Date
+    draw.rectangle([(margin_x, y_cards), (margin_x + card_w, y_cards + card_h)], fill=BG_SURFACE, outline=GOOD_BORDER, width=3)
+    draw.rectangle([(margin_x, y_cards), (margin_x + 14, y_cards + card_h)], fill=GOOD_INK)
+    draw.text((margin_x + 48, y_cards + 48), _truncate_line(draw, f"LOCAL · {city_short.upper()}", f_label, card_w - 84), fill=GOOD_INK, font=f_label)
+    draw.text((margin_x + 48, y_cards + 126), _truncate_line(draw, local_date, f_date_hero, card_w - 84), fill=INK_PRIMARY, font=f_date_hero)
+    draw.line([(margin_x + 48, y_cards + 246), (margin_x + card_w - 40, y_cards + 246)], fill=BORDER_HAIRLINE, width=2)
+    meta_local = f"{lunar_month} · {category}" if lunar_month else category
+    draw.text((margin_x + 48, y_cards + 282), _truncate_line(draw, meta_local, f_body, card_w - 84), fill=INK_SECONDARY, font=f_body)
+
+    # Right Card: India (IST) Reference
+    rx0 = margin_x + card_w + card_gap
+    draw.rectangle([(rx0, y_cards), (rx0 + card_w, y_cards + card_h)], fill=BG_SURFACE, outline=BORDER_HAIRLINE, width=3)
+    draw.rectangle([(rx0, y_cards), (rx0 + 14, y_cards + card_h)], fill=ACCENT_BRASS)
+    draw.text((rx0 + 48, y_cards + 48), "INDIA · NEW DELHI (IST)", fill=ACCENT_BRASS, font=f_label)
+    draw.text((rx0 + 48, y_cards + 126), _truncate_line(draw, india_date, f_date_hero, card_w - 84), fill=INK_PRIMARY, font=f_date_hero)
+    draw.line([(rx0 + 48, y_cards + 246), (rx0 + card_w - 40, y_cards + 246)], fill=BORDER_HAIRLINE, width=2)
+    if differs:
+        status_in = "Different date vs local sunrise"
+        if str(festival.get("date", "")) < str(festival.get("india_date", "")):
+            status_in = "1 day earlier locally"
+        elif str(festival.get("date", "")) > str(festival.get("india_date", "")):
+            status_in = "1 day later locally"
+        draw.text((rx0 + 48, y_cards + 282), status_in, fill=ACCENT_VERMILION, font=f_body_bold)
+    else:
+        draw.text((rx0 + 48, y_cards + 282), "Matches New Delhi date", fill=GOOD_INK, font=f_body_bold)
+
+    # Astronomical Timing Ledger
+    extra = festival.get("extra") or {}
+    rows: list[tuple[str, str, str, str]] = []
+    start_local = str(festival.get("start_local") or "").strip()
+    end_local = str(festival.get("end_local") or "").strip()
+    if extra.get("transition_instant"):
+        before_ss = bool(extra.get("before_sunset", True))
+        note = "Before local sunset (same calendar day)" if before_ss else "After local sunset (next sunrise)"
+        rows.append(("SOLAR INGRESS (LOCAL)", str(extra["transition_instant"]), note, INK_PRIMARY))
+        rows.append(
+            (
+                "ZODIAC SHIFT (LAHIRI)",
+                "Sun enters Makara (Capricorn)",
+                "Marks the start of Uttarayana / Harvest season",
+                GOOD_INK if before_ss else ACCENT_BRASS,
+            )
+        )
+        rows.append(
+            (
+                "INDIA COMPARISON",
+                f"India observes {india_date}",
+                "Solar ingress falls after sunset in India (IST)" if differs else "Matches local sunset rule in India",
+                ACCENT_VERMILION if differs else GOOD_INK,
+            )
+        )
+    elif start_local:
+        span_txt = f"{start_local}  to  {end_local}" if end_local else start_local
+        rows.append(("ASTRONOMICAL TITHI (LOCAL)", span_txt, f"Computed for {city_name} sunrise", INK_PRIMARY))
+
+    def _pretty_iso(iso_s: str) -> str:
+        from datetime import date as _d
+
+        try:
+            return _d.fromisoformat(iso_s).strftime("%a, %b %d, %Y")
+        except Exception:
+            return iso_s
+
+    if extra.get("parana_window"):
+        rows.append(("PARANA (FAST BREAK)", str(extra["parana_window"]), "Break fast after Hari Vasara", GOOD_INK))
+    if extra.get("puja_window"):
+        rows.append(("KEY MUHURTA WINDOW", str(extra["puja_window"]), "Local auspicious observance window", GOOD_INK))
+    if extra.get("smartha_date") and extra.get("vaishnava_date"):
+        sm = str(extra["smartha_date"])
+        vn = str(extra["vaishnava_date"])
+        sm_p, vn_p = _pretty_iso(sm), _pretty_iso(vn)
+        trad_val = f"Both on {sm_p}" if sm == vn else f"Smartha: {sm_p} · Vaishnava: {vn_p}"
+        trad_sub = "Same local date for both traditions" if sm == vn else "Tradition split — check your temple"
+        rows.append(("SMARTHA / VAISHNAVA", trad_val, trad_sub, INK_PRIMARY))
+
+    y_ledger = y_cards + card_h + 64
+    row_h = 228
+    ledger_h = max(row_h, len(rows[:3]) * row_h)
+    draw.rectangle([(margin_x, y_ledger), (CW - margin_x, y_ledger + ledger_h)], fill=BG_SURFACE, outline=BORDER_HAIRLINE, width=3)
+
+    for idx, (lbl, val, sub, val_color) in enumerate(rows[:3]):
+        ry = y_ledger + idx * row_h
+        if idx > 0:
+            draw.line([(margin_x + 48, ry), (CW - margin_x - 48, ry)], fill=BORDER_HAIRLINE, width=2)
+        draw.text((margin_x + 48, ry + 36), lbl, fill=ACCENT_BRASS if val_color == INK_PRIMARY else val_color, font=f_label)
+        val_font = f_val_mono if any(ch.isdigit() for ch in val) else f_val
+        draw.text((margin_x + 48, ry + 92), _truncate_line(draw, val, val_font, inner_w - 96), fill=val_color, font=val_font)
+        draw.text((margin_x + 48, ry + 162), _truncate_line(draw, sub, f_body, inner_w - 96), fill=INK_SECONDARY, font=f_body)
+
+    # Bottom Explainer / Tradition Note Banner
+    y_note = max(y_ledger + ledger_h + 64, 2000)
+    y_note = min(y_note, 2080)
+    note_h = 340
+    draw.rectangle([(margin_x, y_note), (CW - margin_x, y_note + note_h)], fill=WARN_BG, outline="#E2CAA0", width=2)
+    draw.rectangle([(margin_x, y_note), (margin_x + 14, y_note + note_h)], fill=WARN_INK)
+    draw.text((margin_x + 52, y_note + 44), "WHY DATES CAN DIFFER", fill=WARN_INK, font=f_label)
+    why_text = (
+        f"Observance follows the tithi or solar ingress at local sunrise/sunset in {city_short} "
+        "rather than India IST. Individual temples, Smartha, Vaishnava, or ISKCON calendars may vary."
+    )
+    why_lines = _wrap_lines(draw, why_text, f_body, inner_w - 104, max_lines=3)
+    for i, line in enumerate(why_lines):
+        draw.text((margin_x + 52, y_note + 108 + i * 62), line, fill=INK_SECONDARY, font=f_body)
+
+    # Footer
+    draw.line([(margin_x, 2496), (CW - margin_x, 2496)], fill=BORDER_HAIRLINE, width=2)
+    footer_path = f"{domain}/{fest_slug}/{year}/{city_slug}" if fest_slug else f"{domain}/panchang/{city_slug}"
+    draw.text((margin_x, 2534), _truncate_line(draw, footer_path, f_footer, inner_w - 560), fill=ACCENT_VERMILION, font=f_footer)
+    draw.text(
+        (CW - margin_x, 2534),
+        "JPL DE440s Ephemeris · Ad-Free",
+        fill=INK_MUTED,
+        font=f_footer,
+        anchor="ra",
+    )
+
+    out_img = img.resize((WIDTH, HEIGHT), Image.Resampling.LANCZOS)
+    buf = io.BytesIO()
+    out_img.save(buf, format="PNG", optimize=True)
+    return buf.getvalue()

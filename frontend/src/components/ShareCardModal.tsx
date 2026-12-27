@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Check, Copy, Download, MessageCircle, X } from 'lucide-react';
 import { trackEvent } from '../lib/analytics';
 
@@ -10,6 +11,11 @@ interface ShareCardModalProps {
   dateDisplay: string;
   tithiName: string;
   rahuKaal: string;
+  modalTitle?: string;
+  customCardUrl?: string;
+  customSharePageUrl?: string;
+  customShareText?: string;
+  customDownloadFilename?: string;
   onClose: () => void;
 }
 
@@ -21,30 +27,60 @@ export const ShareCardModal: React.FC<ShareCardModalProps> = ({
   dateDisplay,
   tithiName,
   rahuKaal,
+  modalTitle,
+  customCardUrl,
+  customSharePageUrl,
+  customShareText,
+  customDownloadFilename,
   onClose,
 }) => {
   const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
+
   if (!open) return null;
 
-  const cardUrl = `/api/panchang/${encodeURIComponent(citySlug)}/card.png?date=${encodeURIComponent(dateStr)}`;
-  const sharePageUrl = `${window.location.origin}/panchang/${citySlug}`;
+  const cardUrl =
+    customCardUrl ||
+    `/api/panchang/${encodeURIComponent(citySlug)}/card.png?date=${encodeURIComponent(dateStr)}`;
+  const sharePageUrl = customSharePageUrl || `${window.location.origin}/panchang/${citySlug}`;
   const shortDate = dateDisplay.replace(/,\s*\d{4}$/, '');
-  const shareText = `${cityLabel} Panchang (${shortDate}) — ${tithiName} · Rahu Kaal: ${rahuKaal} ${sharePageUrl}`;
+  const shareText =
+    customShareText ||
+    `${cityLabel} Panchang (${shortDate}) — ${tithiName} · Rahu Kaal: ${rahuKaal} ${sharePageUrl}`;
   const whatsappHref = `https://wa.me/?text=${encodeURIComponent(shareText)}`;
+  const downloadName = customDownloadFilename || `${citySlug}-${dateStr}-panchang.png`;
 
   const handleCopy = () => {
     void navigator.clipboard?.writeText(shareText);
     setCopied(true);
-    trackEvent('card_share', `/panchang/${citySlug}`, citySlug, { method: 'copy_link' });
+    trackEvent('card_share', sharePageUrl.replace(window.location.origin, '') || `/panchang/${citySlug}`, citySlug, {
+      method: 'copy_link',
+    });
     window.setTimeout(() => setCopied(false), 2000);
   };
 
-  return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="share-modal-title">
+  return createPortal(
+    <div
+      className="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="share-modal-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
       <div className="modal-dialog" style={{ maxWidth: 480 }}>
         <div className="modal-head">
           <h2 id="share-modal-title" className="section-title" style={{ margin: 0 }}>
-            WhatsApp Panchang Card
+            {modalTitle || 'WhatsApp Panchang Card'}
           </h2>
           <button
             id="btn-close-share"
@@ -70,7 +106,7 @@ export const ShareCardModal: React.FC<ShareCardModalProps> = ({
           <img
             id="img-whatsapp-card"
             src={cardUrl}
-            alt={`${cityLabel} Panchang card for ${dateDisplay}`}
+            alt={`${modalTitle || `${cityLabel} Panchang card`} for ${dateDisplay}`}
             style={{ width: '100%', height: 'auto', display: 'block' }}
           />
         </div>
@@ -83,7 +119,7 @@ export const ShareCardModal: React.FC<ShareCardModalProps> = ({
             rel="noopener noreferrer"
             className="btn-whatsapp"
             onClick={() =>
-              trackEvent('whatsapp_share_click', `/panchang/${citySlug}`, citySlug, { date: dateStr })
+              trackEvent('whatsapp_share_click', window.location.pathname, citySlug, { date: dateStr })
             }
           >
             <MessageCircle size={16} />
@@ -92,9 +128,11 @@ export const ShareCardModal: React.FC<ShareCardModalProps> = ({
           <a
             id="btn-download-card"
             href={cardUrl}
-            download={`${citySlug}-${dateStr}-panchang.png`}
+            download={downloadName}
             className="btn-secondary"
-            onClick={() => trackEvent('card_share', `/panchang/${citySlug}`, citySlug, { method: 'png_download' })}
+            onClick={() =>
+              trackEvent('card_share', window.location.pathname, citySlug, { method: 'png_download' })
+            }
           >
             <Download size={16} />
             Save PNG
@@ -105,6 +143,7 @@ export const ShareCardModal: React.FC<ShareCardModalProps> = ({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

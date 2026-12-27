@@ -209,7 +209,12 @@ def _build_route_seo(clean_path: str) -> dict[str, Any]:
             f"Verify the exact {year_str} sunrise observance date for {fest_title} in {city_name}, "
             "including Smartha/Vaishnava timing and India IST date differences."
         )
-        og_image = f"{base}/api/panchang/{city_slug}/card.png?date={_city_today_iso(city_obj)}"
+        if city_obj and 2025 <= int(year_str) <= 2030:
+            from urllib.parse import quote as _url_quote
+
+            og_image = f"{base}/api/festivals/{int(year_str)}/{city_slug}/{_url_quote(fest_slug, safe='')}/card.png"
+        else:
+            og_image = f"{base}/api/panchang/{city_slug}/card.png?date={_city_today_iso(city_obj)}"
         ld_json = {
             "@context": "https://schema.org",
             "@type": "Event",

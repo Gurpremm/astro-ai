@@ -15,7 +15,7 @@ from zoneinfo import ZoneInfo
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, PlainTextResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 _ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -499,12 +499,41 @@ def api_not_found(rest: str) -> Response:
     raise HTTPException(status_code=404, detail="API endpoint not found")
 
 
+_RESERVED_TOP_LEVEL_SLUGS = frozenset(
+    {
+        "daily",
+        "manglik",
+        "privacy",
+        "terms",
+        "refunds",
+        "methodology",
+        "panchang",
+        "checkout",
+        "api",
+        "assets",
+    }
+)
+
+
 @app.api_route("/{full_path:path}", methods=["GET", "HEAD"])
-def serve_spa(full_path: str) -> HTMLResponse:
+def serve_spa(full_path: str, request: Request) -> Response:
     if full_path.startswith("api/"):
         raise HTTPException(status_code=404, detail="API endpoint not found")
 
     clean_path = full_path.strip("/")
+    parts = [p for p in clean_path.split("/") if p]
+    if len(parts) == 1 and parts[0].lower() not in _RESERVED_TOP_LEVEL_SLUGS:
+        city_obj = get_city_by_slug(parts[0])
+        if city_obj is not None:
+            target = f"/panchang/{city_obj['slug']}"
+            if request.url.query:
+                target = f"{target}?{request.url.query}"
+            return RedirectResponse(
+                url=target,
+                status_code=301,
+                headers={"Cache-Control": "public, max-age=3600"},
+            )
+
     seo = _build_route_seo(clean_path)
     status_code = int(seo.get("status_code", 200))
     index_file = _FRONTEND_DIST / "index.html"

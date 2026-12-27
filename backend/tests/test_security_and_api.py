@@ -380,6 +380,49 @@ def test_seo_jsonld_canonical_404s_and_sydney_maha_shivaratri() -> None:
             assert item["slug"] in VALID_FESTIVAL_SLUGS, (yr, item["slug"])
 
 
+def test_root_city_slug_redirects() -> None:
+    from backend.geo.cities import FLAGSHIP_CITIES
+    from backend.main import _RESERVED_TOP_LEVEL_SLUGS
+
+    client = TestClient(app)
+
+    # No canonical city slug or alias may collide with reserved top-level routes
+    for city in FLAGSHIP_CITIES:
+        assert city["slug"].lower() not in _RESERVED_TOP_LEVEL_SLUGS, city["slug"]
+        for alias in city.get("aliases", []):
+            assert alias.lower() not in _RESERVED_TOP_LEVEL_SLUGS, (city["slug"], alias)
+
+    cases = [
+        ("/bay-area", "/panchang/bay-area"),
+        ("/fremont", "/panchang/bay-area"),
+        ("/nj", "/panchang/new-jersey"),
+        ("/edison", "/panchang/new-jersey"),
+        ("/new-jersey", "/panchang/new-jersey"),
+        ("/nyc", "/panchang/new-york"),
+        ("/new-york", "/panchang/new-york"),
+        ("/dallas", "/panchang/dallas"),
+        ("/frisco", "/panchang/dallas"),
+        ("/toronto", "/panchang/toronto"),
+        ("/brampton", "/panchang/toronto"),
+        ("/sydney", "/panchang/sydney"),
+        ("/la", "/panchang/los-angeles"),
+        ("/NJ?utm_source=whatsapp&utm_campaign=saphala", "/panchang/new-jersey?utm_source=whatsapp&utm_campaign=saphala"),
+    ]
+    for src, expected_loc in cases:
+        res_get = client.get(src, follow_redirects=False)
+        assert res_get.status_code == 301, (src, res_get.status_code)
+        assert res_get.headers.get("location") == expected_loc, (src, res_get.headers.get("location"))
+
+    # HEAD support
+    res_head = client.head("/bay-area", follow_redirects=False)
+    assert res_head.status_code == 301
+    assert res_head.headers.get("location") == "/panchang/bay-area"
+
+    # Unknown single-segment route still returns true 404
+    res_404 = client.get("/nonexistent-test-route", follow_redirects=False)
+    assert res_404.status_code == 404
+
+
 # ---------------------------------------------------------------------------
 # 5. Family Profiles (Max 5), Sample Demo & Cached Daily Explainer
 # ---------------------------------------------------------------------------

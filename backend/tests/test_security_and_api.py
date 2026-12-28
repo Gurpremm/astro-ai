@@ -885,3 +885,64 @@ def test_alembic_upgrade_head_clean_sqlite(tmp_path) -> None:
         "email_logs",
     }
     assert expected_tables.issubset(tables)
+
+
+def test_check_analytics_cli_helpers(isolated_env, tmp_path, monkeypatch) -> None:
+    import importlib.util
+
+    script_path = ROOT_DIR / "scripts" / "check_analytics.py"
+    spec = importlib.util.spec_from_file_location("check_analytics", script_path)
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    # load_env_file parsing (comments, export, quotes)
+    secret_key = "test-admin-key-not-real-0123456789"
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "# comment line\n"
+        f'export ANALYTICS_ADMIN_KEY="{secret_key}"\n'
+        "EMPTY_VAL=\n"
+        "PLAIN_VAL='hello'\n",
+        encoding="utf-8",
+    )
+    parsed = mod.load_env_file(env_file)
+    assert parsed["ANALYTICS_ADMIN_KEY"] == secret_key
+    assert parsed["PLAIN_VAL"] == "hello"
+    assert parsed["EMPTY_VAL"] == ""
+
+    # Format real /api/analytics/summary output without leaking secret key
+    monkeypatch.setenv("ANALYTICS_ADMIN_KEY", secret_key)
+    from backend.config import get_settings
+
+    get_settings.cache_clear()
+    try:
+        client = TestClient(app)
+        assert client.get("/api/analytics/summary?days=7").status_code == 401
+        ev = client.post(
+            "/api/analytics/event",
+            json={
+                "event_name": "page_view",
+                "route": "/saphala-ekadashi/2027/bay-area",
+                "city_slug": "bay-area",
+                "meta": {"ref_host": "l.instagram.com", "utm_source": "ig", "device": "mobile"},
+            },
+        )
+        assert ev.status_code == 200
+
+        res = client.get(
+            "/api/analytics/summary?days=7",
+            headers={"Authorization": f"Bearer {secret_key}"},
+        )
+        assert res.status_code == 200
+        report = mod.format_report(res.json(), base_url="https://clearpanchang.com")
+        assert "ClearPanchang Analytics — Last 7 day(s)" in report
+        assert "Unique visitors : 1" in report
+        assert "page_view" in report
+        assert "l.instagram.com: 1" in report
+        assert "ig: 1" in report
+        assert "mobile: 1" in report
+        assert "/saphala-ekadashi/2027/bay-area" in report
+        assert secret_key not in report
+    finally:
+        get_settings.cache_clear()

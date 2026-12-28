@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import urllib.error
 import urllib.parse
@@ -74,13 +75,17 @@ def fetch_summary(base_url: str, admin_key: str, days: int, timeout: int = 20) -
         return payload
 
 
+def _safe_text(val: Any) -> str:
+    return re.sub(r"[\x00-\x1f\x7f]+", " ", str(val or "")).strip()
+
+
 def _fmt_mapping_section(title: str, mapping: dict[str, Any], empty_text: str = "  (none)") -> list[str]:
     lines = [f"\n{title}"]
     if not mapping:
         lines.append(empty_text)
         return lines
     for key, val in mapping.items():
-        lines.append(f"  {key}: {val}")
+        lines.append(f"  {_safe_text(key)}: {_safe_text(val)}")
     return lines
 
 
@@ -141,6 +146,23 @@ def format_report(data: dict[str, Any], base_url: str) -> str:
     waitlist = data.get("waitlist_totals") or {}
     lines.extend(_fmt_mapping_section(f"Waitlist Signups (last {days}d)", waitlist.get("window") or {}))
     lines.extend(_fmt_mapping_section("Waitlist Signups (all time)", waitlist.get("all_time") or {}))
+
+    lines.append("\nRecent Page Views (latest 25)")
+    recent_visits = data.get("recent_visits") or []
+    if not recent_visits:
+        lines.append("  (none)")
+    else:
+        for item in recent_visits:
+            if not isinstance(item, dict):
+                continue
+            ts = _safe_text(item.get("created_at"))
+            anon = _safe_text(item.get("anon_short"))
+            device = _safe_text(item.get("device") or "unknown")
+            ref_host = _safe_text(item.get("ref_host") or "unknown")
+            utm = _safe_text(item.get("utm_source"))
+            ref_label = f"{ref_host} (utm={utm})" if utm else ref_host
+            route = _safe_text(item.get("route") or "/")
+            lines.append(f"  {ts:<20} | {anon:<8} | {device:<7} | {ref_label:<28} | {route}")
 
     return "\n".join(lines) + "\n"
 

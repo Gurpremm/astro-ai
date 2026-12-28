@@ -23,6 +23,63 @@ from backend.services.rate_limit import get_client_ip, require_rate_limit
 router = APIRouter(prefix="/api/analytics", tags=["analytics"])
 
 _SUMMARY_META_SAMPLE_LIMIT = 25_000
+_RECENT_VISITS_LIMIT = 25
+
+# Known crawlers, link previewers, and headless automation UAs.
+# Intentionally excludes in-app mobile browser tokens (Instagram, FBAN/FBAV, WhatsApp WebView).
+_BOT_UA_TOKENS: tuple[str, ...] = (
+    "meta-externalagent",
+    "meta-externalfetcher",
+    "meta-webindexer",
+    "facebookexternalhit",
+    "facebot",
+    "googlebot",
+    "google-inspectiontool",
+    "adsbot-google",
+    "bingbot",
+    "bingpreview",
+    "duckduckbot",
+    "baiduspider",
+    "yandexbot",
+    "yandeximages",
+    "yandexaccessibilitybot",
+    "yandexrenderresourcesbot",
+    "applebot",
+    "twitterbot",
+    "linkedinbot",
+    "slackbot",
+    "discordbot",
+    "telegrambot",
+    "semrushbot",
+    "ahrefsbot",
+    "mj12bot",
+    "dotbot",
+    "petalbot",
+    "bytespider",
+    "gptbot",
+    "claudebot",
+    "oai-searchbot",
+    "headlesschrome",
+    "playwright",
+    "puppeteer",
+    "phantomjs",
+    "selenium",
+    "crawler",
+    "spider",
+    "curl/",
+    "wget/",
+    "python-urllib",
+    "python-requests",
+    "httpx/",
+)
+
+
+def is_bot_user_agent(user_agent: str) -> bool:
+    """Return True when User-Agent matches a known crawler, link scanner, or headless browser."""
+    ua_lower = (user_agent or "").strip().lower()
+    if not ua_lower:
+        return False
+    return any(tok in ua_lower for tok in _BOT_UA_TOKENS)
 
 ALLOWED_EVENTS = (
     "page_view",
@@ -137,7 +194,9 @@ def api_record_event(
     req: AnalyticsEventRequest,
     request: Request,
     db: Session = Depends(get_db),
-) -> dict[str, bool]:
+) -> dict[str, Any]:
+    if is_bot_user_agent(request.headers.get("User-Agent") or ""):
+        return {"recorded": False, "filtered": "bot"}
     clean_meta = _strip_pii(req.meta)
     row = AnalyticsEvent(
         event_name=req.event_name,
@@ -303,6 +362,49 @@ def api_analytics_summary(
     users_total = db.query(func.count(User.id)).scalar() or 0
     family_profiles_total = db.query(func.count(FamilyProfile.id)).scalar() or 0
 
+    recent_rows = (
+        db.query(
+            AnalyticsEvent.created_at,
+            AnalyticsEvent.anon_hash,
+            AnalyticsEvent.route,
+            AnalyticsEvent.city_slug,
+            AnalyticsEvent.meta_json,
+        )
+        .filter(
+            AnalyticsEvent.created_at >= cutoff,
+            AnalyticsEvent.event_name == "page_view",
+        )
+        .order_by(AnalyticsEvent.created_at.desc())
+        .limit(_RECENT_VISITS_LIMIT)
+        .all()
+    )
+    recent_visits: list[dict[str, str]] = []
+    for created_at, anon_hash, route, city_slug, raw_meta in recent_rows:
+        meta = {}
+        try:
+            parsed = json.loads(raw_meta or "{}")
+            if isinstance(parsed, dict):
+                meta = parsed
+        except Exception:
+            meta = {}
+        if created_at is None:
+            ts_str = ""
+        elif created_at.tzinfo is None:
+            ts_str = created_at.replace(tzinfo=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        else:
+            ts_str = created_at.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        recent_visits.append(
+            {
+                "created_at": ts_str,
+                "anon_short": str(anon_hash or "")[:8],
+                "route": str(route or "/")[:120],
+                "city_slug": str(city_slug or "")[:64],
+                "ref_host": str(meta.get("ref_host") or "unknown").strip()[:64] or "unknown",
+                "utm_source": str(meta.get("utm_source") or "").strip()[:40],
+                "device": str(meta.get("device") or "unknown").strip()[:16] or "unknown",
+            }
+        )
+
     return {
         "window_days": days,
         "total_events": int(total_events),
@@ -324,4 +426,5 @@ def api_analytics_summary(
             "users_total": int(users_total),
             "family_profiles_total": int(family_profiles_total),
         },
+        "recent_visits": recent_visits,
     }

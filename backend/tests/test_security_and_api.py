@@ -943,6 +943,85 @@ def test_check_analytics_cli_helpers(isolated_env, tmp_path, monkeypatch) -> Non
         assert "ig: 1" in report
         assert "mobile: 1" in report
         assert "/saphala-ekadashi/2027/bay-area" in report
+        assert "Recent Page Views (latest 25)" in report
+        assert "l.instagram.com (utm=ig)" in report
+        assert "Z |" in report
         assert secret_key not in report
+    finally:
+        get_settings.cache_clear()
+
+
+def test_analytics_bot_filter_and_recent_visits(isolated_env, monkeypatch) -> None:
+    from backend.config import get_settings
+    from backend.db import AnalyticsEvent
+
+    TestSession = isolated_env
+    secret_key = "bot-filter-admin-key-0123456789"
+    monkeypatch.setenv("ANALYTICS_ADMIN_KEY", secret_key)
+    get_settings.cache_clear()
+    try:
+        client = TestClient(app)
+
+        bot_uas = [
+            "meta-externalagent/1.1 (+https://developers.facebook.com/docs/sharing/webmasters/crawler)",
+            "meta-webindexer/1.1 (+https://developers.facebook.com/docs/sharing/webmasters/crawler)",
+            "facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)",
+            "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
+            "Mozilla/5.0 (compatible; Google-InspectionTool/1.0;)",
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 HeadlessChrome/120.0.0.0 Safari/537.36",
+            "curl/8.7.1",
+        ]
+        for ua in bot_uas:
+            r = client.post(
+                "/api/analytics/event",
+                headers={"User-Agent": ua},
+                json={"event_name": "page_view", "route": "/saphala-ekadashi/2027/bay-area", "city_slug": "bay-area"},
+            )
+            assert r.status_code == 200, ua
+            assert r.json() == {"recorded": False, "filtered": "bot"}, ua
+
+        with TestSession() as db:
+            assert db.query(AnalyticsEvent).count() == 0
+
+        # Real browsers & mobile in-app WebViews (Instagram, Facebook, WhatsApp) must NOT be filtered
+        human_uas = [
+            "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 Version/18.1 Mobile/15E148 Safari/604.1",
+            "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 Instagram 350.0.0.21.96",
+            "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 [FBAN/FBIOS;FBAV/480.0.0.0]",
+            "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 WhatsApp/2.24.20 Mobile Safari/537.36",
+            "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) DuckDuckGo/7 Safari/605.1.15",
+            "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 YaBrowser/24.10.0.0 Yandex/24.10 Mobile Safari/537.36",
+        ]
+        for ua in human_uas:
+            r = client.post(
+                "/api/analytics/event",
+                headers={"User-Agent": ua},
+                json={
+                    "event_name": "page_view",
+                    "route": "/saphala-ekadashi/2027/bay-area",
+                    "city_slug": "bay-area",
+                    "meta": {"ref_host": "l.instagram.com", "utm_source": "ig", "device": "mobile"},
+                },
+            )
+            assert r.status_code == 200, ua
+            assert r.json() == {"recorded": True}, ua
+
+        summary = client.get(
+            "/api/analytics/summary?days=7",
+            headers={"Authorization": f"Bearer {secret_key}"},
+        )
+        assert summary.status_code == 200
+        body = summary.json()
+        assert body["total_events"] == len(human_uas)
+        visits = body["recent_visits"]
+        assert len(visits) == len(human_uas)
+        expected_keys = {"created_at", "anon_short", "route", "city_slug", "ref_host", "utm_source", "device"}
+        for v in visits:
+            assert set(v.keys()) == expected_keys
+            assert v["created_at"].endswith("Z")
+            assert len(v["anon_short"]) == 8
+            assert v["ref_host"] == "l.instagram.com"
+            assert v["utm_source"] == "ig"
+            assert v["device"] == "mobile"
     finally:
         get_settings.cache_clear()
